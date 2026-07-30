@@ -1,0 +1,84 @@
+{
+  "summary": "Tested the public dashboard API and frontend end to end. All requested happy-path dashboard filters, KPI/chart/table rendering, redirect, and 9 placeholder routes passed. Backend regression result: 8/12 passed; four validation/delta defects remain. Frontend requested desktop flows passed, but mobile layout and three visible toolbar controls are defective.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/dashboard?start_date=not-a-date&end_date=2026-01-31",
+        "issue": "Malformed dates cause HTTP 500 instead of a structured 422 validation response; backend log shows uncaught ValueError from datetime.fromisoformat.",
+        "priority": "CRITICAL"
+      },
+      {
+        "endpoint": "/api/dashboard?start_date=2026-01-01&end_date=2026-01-31",
+        "issue": "Historical custom-range deltas compare against the latest tail of _DAILY instead of the immediately preceding equivalent period. January consultations report -38.6%, while comparison with Dec 1-31 yields +16.5%.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "/api/dashboard?start_date=2026-01-31&end_date=2026-01-01",
+        "issue": "Reversed ranges are accepted with 200, empty trend, zero activity totals, and misleading deltas instead of validation failure."
+      },
+      {
+        "endpoint": "/api/dashboard?preset=nonsense",
+        "issue": "Unknown presets are silently treated as All Time with 200 instead of being rejected."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "AdminLayout toolbar",
+        "issue": "Global search accepts text but Enter has no effect; notifications and sign-out buttons are clickable but have no handler, feedback, panel, or navigation.",
+        "selector": "[data-testid='global-search'], [data-testid='notifications-btn'], [data-testid='signout-btn']",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "Dashboard charts",
+        "issue": "Recharts logs repeated width(-1)/height(-1) warnings while dashboard charts unmount during sidebar navigation.",
+        "selector": "[data-testid='chart-earnings'], [data-testid='chart-users']",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Dashboard at 390x844",
+        "issues": [
+          "Fixed 256px desktop sidebar remains open with no mobile drawer/hamburger.",
+          "Document width becomes 1137px for a 390px viewport; dashboard starts at x=280 and the date filter extends to x=1113, making primary content mostly off-screen."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Type dashboard dates as date values and preset as a Literal/enum; validate start_date <= end_date so invalid filters return structured 422 responses.",
+    "Calculate custom-range deltas from the immediately preceding equivalent date window rather than the latest rows in _DAILY.",
+    "Add a responsive sidebar/drawer and remove fixed ml-64 on narrow viewports.",
+    "Wire or remove the global search, notification, and sign-out controls so visible interactive elements are not no-ops.",
+    "Address Recharts zero/negative-size warnings during route transitions, for example with min-width/min-height guards.",
+    "Add stable data-testid attributes to the range label pill, leaderboard rows, consultation rows, and status pills for maintainable regression coverage."
+  ],
+  "critical_code_review_comments": [
+    "server.py accepts raw Optional[str] query values and calls datetime.fromisoformat directly, allowing malformed input to escape as HTTP 500.",
+    "server.py line 157 derives previous-period rows from the end of _DAILY regardless of a custom range's location, producing incorrect historical comparisons.",
+    "AdminLayout.jsx hardcodes a fixed w-64 sidebar and ml-64 content layout with no responsive alternative.",
+    "AdminLayout.jsx renders search/notification/sign-out affordances without behavior.",
+    "Dashboard.jsx production build passes but emits a react-hooks/exhaustive-deps warning because trend's fallback array is recreated outside useMemo."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {
+    "backend": "67% (8/12)",
+    "frontend": "82% overall; 100% of requested desktop flows"
+  },
+  "seed_data_creation": "None; dashboard API is in-memory mock data and no database writes were made.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Re-run backend_test.py after date validation and custom delta fixes. Desktop root redirect, all 10 sidebar labels/active state, all five KPIs, 7d/All Time switching, charts, five guruji rows, eight consultation rows, and all nine placeholder routes passed on the public URL. Recheck mobile at 390x844 and toolbar behavior after fixes.",
+  "rca_of_the_issue": "Malformed date RCA: raw string query parameters reach _filter_series and datetime.fromisoformat raises uncaught ValueError. Reversed/unknown filter RCA: no enum or cross-field validation exists. Delta RCA: previous rows are sliced from the dataset tail using only filtered length, not from dates immediately before the requested range. Mobile RCA: desktop fixed-width sidebar/content offsets are unconditional. Toolbar RCA: controls are rendered without event handlers or linked flows."
+}
