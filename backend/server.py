@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, Query
+from fastapi import FastAPI, APIRouter, Query, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,8 +6,8 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel
-from typing import List, Optional
-from datetime import datetime, timezone, timedelta
+from typing import List, Optional, Literal
+from datetime import datetime, timezone, timedelta, date
 import random
 
 
@@ -88,20 +88,30 @@ class DashboardResponse(BaseModel):
     topic_split: List[dict]
 
 
-def _filter_series(start: Optional[str], end: Optional[str]):
-    if not start and not end:
+def _filter_series_between(s: Optional[date], e: Optional[date]):
+    if s is None and e is None:
         return _DAILY
-    s = datetime.fromisoformat(start).date() if start else None
-    e = datetime.fromisoformat(end).date() if end else None
     out = []
     for row in _DAILY:
-        d = datetime.fromisoformat(row["date"]).date()
+        d = date.fromisoformat(row["date"])
         if s and d < s:
             continue
         if e and d > e:
             continue
         out.append(row)
     return out
+
+
+def _parse_date(value: Optional[str], field: str) -> Optional[date]:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{field} must be an ISO date YYYY-MM-DD")
+
+
+ALLOWED_PRESETS = {"all_time", "today", "7d", "30d", "90d"}
 
 
 @api_router.get("/")
@@ -115,49 +125,61 @@ async def get_dashboard(
     end_date: Optional[str] = Query(None, description="ISO date YYYY-MM-DD"),
     preset: Optional[str] = Query(None, description="all_time | today | 7d | 30d | 90d"),
 ):
-    # Apply preset if provided
+    if preset is not None and preset not in ALLOWED_PRESETS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"preset must be one of {sorted(ALLOWED_PRESETS)}",
+        )
+
+    s_date = _parse_date(start_date, "start_date")
+    e_date = _parse_date(end_date, "end_date")
+
+    if s_date and e_date and s_date > e_date:
+        raise HTTPException(status_code=422, detail="start_date must be <= end_date")
+
     today = datetime.now(timezone.utc).date()
     if preset == "all_time":
-        start_date, end_date = None, None
+        s_date, e_date = None, None
         range_label = "All Time"
     elif preset == "today":
-        start_date = today.isoformat()
-        end_date = today.isoformat()
+        s_date, e_date = today, today
         range_label = "Today"
     elif preset == "7d":
-        start_date = (today - timedelta(days=6)).isoformat()
-        end_date = today.isoformat()
+        s_date, e_date = today - timedelta(days=6), today
         range_label = "Last 7 days"
     elif preset == "30d":
-        start_date = (today - timedelta(days=29)).isoformat()
-        end_date = today.isoformat()
+        s_date, e_date = today - timedelta(days=29), today
         range_label = "Last 30 days"
     elif preset == "90d":
-        start_date = (today - timedelta(days=89)).isoformat()
-        end_date = today.isoformat()
+        s_date, e_date = today - timedelta(days=89), today
         range_label = "Last 90 days"
     else:
-        if start_date and end_date:
-            range_label = f"{start_date} to {end_date}"
+        if s_date and e_date:
+            range_label = f"{s_date.isoformat()} to {e_date.isoformat()}"
         else:
             range_label = "All Time"
 
-    filtered = _filter_series(start_date, end_date)
+    filtered = _filter_series_between(s_date, e_date)
 
     totals = {
-        "users": sum(r["new_users"] for r in filtered) + 4820,   # baseline pre-existing users
+        "users": sum(r["new_users"] for r in filtered) + 4820,
         "gurujis": sum(r["new_gurujis"] for r in filtered) + 128,
         "consultations": sum(r["consultations"] for r in filtered),
         "earnings": sum(r["earnings"] for r in filtered),
         "complaints": sum(r["complaints"] for r in filtered),
     }
 
-    # deltas vs previous equivalent window
-    n = len(filtered) or 1
-    prev = _DAILY[max(0, len(_DAILY) - 2 * n): max(0, len(_DAILY) - n)] if not (start_date is None and end_date is None) else []
-    def _sum(arr, k): return sum(r[k] for r in arr) or 1
+    # deltas vs immediately preceding equivalent window (relative to s_date)
     deltas = {}
-    if prev:
+    if s_date and e_date:
+        window_days = (e_date - s_date).days + 1
+        prev_end = s_date - timedelta(days=1)
+        prev_start = prev_end - timedelta(days=window_days - 1)
+        prev = _filter_series_between(prev_start, prev_end)
+
+        def _sum(arr, k):
+            return sum(r[k] for r in arr) or 1
+
         deltas = {
             "users":         round(((_sum(filtered, "new_users")     - _sum(prev, "new_users"))     / _sum(prev, "new_users"))     * 100, 1),
             "gurujis":       round(((_sum(filtered, "new_gurujis")   - _sum(prev, "new_gurujis"))   / _sum(prev, "new_gurujis"))   * 100, 1),
@@ -166,7 +188,8 @@ async def get_dashboard(
             "complaints":    round(((_sum(filtered, "complaints")    - _sum(prev, "complaints"))    / _sum(prev, "complaints"))    * 100, 1),
         }
     else:
-        deltas = {"users": 12.4, "gurujis": 8.1, "consultations": 15.2, "earnings": 18.7, "complaints": -6.3}
+        # All Time — no meaningful previous window
+        deltas = {"users": None, "gurujis": None, "consultations": None, "earnings": None, "complaints": None}
 
     totals["deltas"] = deltas
 
@@ -184,8 +207,8 @@ async def get_dashboard(
 
     return DashboardResponse(
         range_label=range_label,
-        start_date=start_date or _DAILY[0]["date"],
-        end_date=end_date or _DAILY[-1]["date"],
+        start_date=(s_date.isoformat() if s_date else _DAILY[0]["date"]),
+        end_date=(e_date.isoformat() if e_date else _DAILY[-1]["date"]),
         totals=totals,
         trend=trend,
         top_gurujis=_TOP_GURUJIS,

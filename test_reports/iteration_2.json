@@ -1,0 +1,31 @@
+{
+  "summary": "Regression verification completed against the public URL. All 12 dashboard API tests passed, including malformed/reversed date and unknown-preset 422 responses, exact January consultations delta of +16.5%, all presets, and response contracts. Mobile drawer/viewport regression, all three toolbar toasts, and desktop dashboard sanity checks passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [
+    "/app/test_reports/iteration_2.json",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "success_rate": {
+    "backend": "100% (12/12)",
+    "frontend": "100% of requested mobile, toolbar, and desktop regression checks"
+  },
+  "seed_data_creation": "None; tests only read in-memory mock dashboard data.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration 1 defects are verified fixed. At 390x844 the sidebar starts off-screen, hamburger opens a drawer with all 10 visible links/backdrop/close control, and document width remains 390px. At 1920x1080 all 5 KPI cards, 3 chart sections, 5 top gurujis, and 8 recent consultations render. Search Enter, notifications, and sign-out each produce Sonner toasts. Production build succeeds with the previously known non-blocking Dashboard.jsx exhaustive-deps warning.",
+  "rca_of_the_issue": "Verified mitigations: explicit ISO date parsing and preset/range validation now return 422; previous comparison is anchored immediately before start_date; responsive Tailwind transforms hide/show the mobile drawer; toolbar event handlers invoke Sonner feedback."
+}
