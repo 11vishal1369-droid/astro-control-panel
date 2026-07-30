@@ -1,0 +1,122 @@
+{
+  "theme_preference": "dark",
+  "archetype": "ARCHETYPE 5 / 7 Hybrid (Luxury Deep Space + Electric Neon Orange) - optimized for 'Cosmic Admin'",
+  "typography": {
+    "headings": {
+      "font_family": "Outfit, sans-serif",
+      "import_url": "https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap",
+      "rules": "Strictly no Inter for headings. Use tracking-tight for sizes > 32px. Use font-light or font-semibold to avoid generic bold."
+    },
+    "body": {
+      "font_family": "'Plus Jakarta Sans', sans-serif",
+      "import_url": "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap",
+      "rules": "Used for all dense data, tables, and standard copy. Very legible at small sizes."
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl tracking-tight font-semibold",
+      "h2": "text-2xl sm:text-3xl tracking-tight font-medium",
+      "h3": "text-xl sm:text-2xl font-medium",
+      "kpi_value": "text-3xl sm:text-4xl tracking-tighter font-semibold text-primary",
+      "body": "text-base",
+      "small": "text-sm text-muted-foreground",
+      "overline": "uppercase tracking-[0.2em] text-xs font-semibold text-muted-foreground"
+    }
+  },
+  "colors": {
+    "background": "#050505",
+    "surface": "#0C0C0E",
+    "primary": "#FF6B00",
+    "primary_hover": "#FF8A33",
+    "secondary": "#1A1A1F",
+    "border": "#27272A",
+    "muted_text": "#A1A1AA",
+    "chart_palette": [
+      "#FF6B00",
+      "#FF9533",
+      "#FFB366",
+      "#2DD4BF",
+      "#A78BFA"
+    ],
+    "rules": "Strictly avoid generic SaaS Blue. Use deep cosmic blacks (#050505) for the background to invoke space/astrology themes. Use high-contrast Orange (#FF6B00) for active states and primary metrics. Avoid full transparent backgrounds for overlays."
+  },
+  "visual_enhancers": {
+    "surfaces": "Grid Borders (The 'Technical' Look). Use sharp, visible grid lines (`border-border/40`) to separate sections rather than floating cards with soft shadows. Ensures a highly functional yet striking dashboard.",
+    "glassmorphism": "Used ONLY for sticky headers or popovers. Requires backdrop-blur-xl, bg-background/80, and a 1px border-border/40. No muddy gray transparency.",
+    "buttons": "Pill-shaped or sharp rectangular buttons. Primary button uses solid #FF6B00 background, white/black text depending on APCA contrast, hover state slightly lighter.",
+    "hover_states": "Always explicitly define hover colors (e.g., hover:bg-secondary hover:text-white). Focus states must have higher contrast."
+  },
+  "layouts": {
+    "sidebar": "Fixed on the left, w-64, bordered on the right. Contains the 10 core navigation links. Active link gets a left border highlight (border-l-2 border-primary) and subtle orange text tint.",
+    "main_content": "margin-left to accommodate sidebar. Top sticky header with Breadcrumbs, User Profile, and Global Date Range filter.",
+    "dashboard_grid": "High Density Grid. KPI Cards in top row (`grid-cols-1 md:grid-cols-3 lg:grid-cols-5`). Charts in middle row (Earnings span 3 cols, Users span 2 cols). Activity feed at the bottom."
+  },
+  "grids": {
+    "spacing_system": "Generous Spacing (Tailwind Scale p-4, p-6, p-8). Container inside cards must have p-6 minimum.",
+    "kpi_cards": "col-span-1. Flat surface, solid border. Use 'Tracing Beam' subtle top-border for the 'Total Earnings' card to highlight it.",
+    "tables": "Dense rows. Text left aligned. Status pills (e.g., Online, Consult, Offline) should have high contrast colors."
+  },
+  "motion": {
+    "transitions": "Use specific properties (transition-colors, transition-transform duration-200 ease-out). NEVER use `transition: all`.",
+    "entrance": "Staggered fade-up for dashboard elements using framer-motion. `<motion.div initial={{opacity:0, y:10}} animate={{opacity:1, y:0}} transition={{delay: index * 0.05}} />`",
+    "hover": "Hover states on KPI cards lift slightly `-translate-y-1` with border color change to primary."
+  },
+  "accessibility": {
+    "contrast": "Ensure text over orange meets minimum 4.5:1 ratio.",
+    "testing": "All interactive elements MUST include `data-testid` attribute (e.g., `data-testid=\"sidebar-link-users\"`).",
+    "reduced_motion": "Respect prefers-reduced-motion."
+  },
+  "components_needed": [
+    "Sidebar (Custom HTML/Tailwind)",
+    "TopHeader (Custom HTML/Tailwind + Glassmorphism)",
+    "KPICard (Custom)",
+    "DateRangePicker (shadcn Calendar + Popover + preset buttons for 'All Time')",
+    "ChartCard (recharts + shadcn wrappers)",
+    "RecentActivityTable (shadcn Table)"
+  ],
+  "icons": {
+    "library": "@phosphor-icons/react",
+    "install_command": "yarn add @phosphor-icons/react",
+    "style": "Duotone or Regular. Duotone provides a high-end, textured look that fits the cosmic theme."
+  },
+  "media": {
+    "image_urls": [
+      {
+        "url": "https://images.unsplash.com/photo-1767188789467-09f901f84aa0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODF8MHwxfHNlYXJjaHwyfHxvcmFuZ2UlMjBuZWJ1bGElMjBzcGFjZXxlbnwwfHx8fDE3ODU0MDU2ODZ8MA&ixlib=rb-4.1.0&q=85",
+        "category": "background",
+        "description": "Abstract swirling red and orange nebula - to be used subtly in the login screen or as an overlay texture for the top header if needed."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzOTB8MHwxfHNlYXJjaHw0fHxwb3J0cmFpdCUyMGhlYWRzaG90JTIwYXZhdGFyfGVufDB8fHx8MTc4NTQwNTY4Nnww&ixlib=rb-4.1.0&q=85",
+        "category": "avatar",
+        "description": "Male avatar for Gurujis or Users in tables/headers."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1580489944761-15a19d654956?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzOTB8MHwxfHNlYXJjaHwyfHxwb3J0cmFpdCUyMGhlYWRzaG90JTIwYXZhdGFyfGVufDB8fHx8MTc4NTQwNTY4Nnww&ixlib=rb-4.1.0&q=85",
+        "category": "avatar",
+        "description": "Female avatar for Gurujis or Users in tables/headers."
+      }
+    ],
+    "rules": "Use avatars for recent consultation users and top gurujis. Never use generic placeholder URLs."
+  },
+  "instructions_to_main_agent": [
+    "You are building an admin panel for an AstroTalk-like app (astrology/consultations). Use React components with .js extensions (not .tsx).",
+    "Design MUST be distinctive. Use dark mode natively with 'Cosmic Orange' (#FF6B00) as the primary brand color.",
+    "Sidebar must contain 10 specific links: Dashboard, Users, Gurujis, Schedule, E-commerce, Consultation Reports, Payment & Payouts, Content Management & Language, Support & Notifications, System Settings.",
+    "Dashboard must display 5 KPI cards: Total Users, Total Gurujis, Total Consultations, Total Earnings (INR ₹), Total Complaints. Format currency explicitly with ₹ symbol.",
+    "Implement a Date Range filter at the top right of the dashboard content using Shadcn Calendar, Popover, and include an 'All Time' preset button alongside today/week/month options.",
+    "Include mock data for Charts (Earnings trend, User growth, etc.) and a 'Recent Consultations' Table.",
+    "Use Phosphor icons (@phosphor-icons/react) for a premium, textured feel.",
+    "Add `data-testid` attributes to all interactive elements (links, buttons, inputs, tabs).",
+    "Ensure the layout relies on a high-density grid pattern, avoiding soft floating shadows. Use crisp, visible borders (Grid Borders style) for UI elements."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "Do not converge toward generic 'AI slop' SaaS templates. Create depth with layering.",
+    "NEVER use `transition: all`. Use specific property transitions.",
+    "NEVER use fully transparent backgrounds behind interactive content or text overlays. Use solid or blurred glass backgrounds.",
+    "NEVER center-align dense text or dashboard containers.",
+    "DO NOT use emojis as icons. Use proper SVG icons.",
+    "Implement explicit hover states changing both background and text color.",
+    "Toast notifications must use 'sonner'.",
+    "Prioritize Shadcn components in src/components/ui/ but customize their borders, radii, and colors heavily to match the cosmic orange/dark theme."
+  ]
+}
