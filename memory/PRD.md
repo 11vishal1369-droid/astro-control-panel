@@ -1,0 +1,37 @@
+# AstroAdmin — Product Requirements
+
+## Original Problem Statement
+Build an admin panel for a two-app AstroTalk-like platform (User app + Guruji app). The admin panel is the central console with **10 sections**:
+1. Dashboard  2. Users  3. Gurujis  4. Schedule  5. E-commerce  6. Consultation Reports  7. Payments & Payouts  8. Content & Language  9. Support & Notifications  10. System Settings
+
+Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, Total Consultations, Total Earnings ₹, Total Complaints) plus a date-range filter with an **All Time** option.
+
+## User Choices (Feb 2026)
+- Currency: INR (₹)
+- Data: mock for now
+- Visual style: distinctive — "surprise me"
+- Sidebar: all 10 sections wired
+
+## Architecture
+- **Backend:** FastAPI, single `/api/dashboard` endpoint with query params `preset|start_date|end_date`. In-memory 400-day synthetic time series generator. Deltas computed vs the immediately preceding equivalent window.
+- **Frontend:** React + Tailwind + shadcn UI + recharts + phosphor-icons. Dark cosmic theme with orange `#FF6B00` primary. `AdminLayout` shell with responsive sidebar (mobile drawer + backdrop) and sticky glass header.
+
+## Implemented (2026-02)
+- Cosmic dark theme (Outfit + Plus Jakarta Sans, orange accent, tracing-beam KPI, grid-borders)
+- Fixed sidebar with 10 links (`data-testid=sidebar-link-<slug>`) + mobile drawer with hamburger
+- Sticky header: breadcrumb, wired search (Enter → toast), notifications (toast), profile + sign-out (toast)
+- Dashboard: 5 KPI cards, Earnings & Consultations dual-area chart, Topic split bars, New Users bar chart, Top Gurujis leaderboard, Recent Consultations table
+- Date range filter: All Time / Today / 7d / 30d / 90d presets + shadcn 2-month range calendar with Apply/Clear
+- Backend validation: 422 for malformed dates, reversed ranges, unknown presets
+- Placeholder pages for 9 non-dashboard sections
+
+## Verified
+- iteration_1 & iteration_2 tests: 12/12 backend, all requested frontend flows on desktop + 390×844 mobile.
+
+## Backlog (P0/P1/P2)
+- **P0 next:** Users section (list, filters, KYC status, block/unblock)
+- **P0 next:** Gurujis section (onboarding queue, rate cards, availability)
+- **P1:** Schedule (calendar + slot mgmt), Consultation Reports (records + refunds), Payments & Payouts (wallet + payout runs)
+- **P1:** E-commerce (products/orders), Content & Language (i18n copies + push templates)
+- **P2:** Support & Notifications (tickets + broadcast), System Settings (roles, commission, feature flags)
+- **P2:** Real MongoDB models replacing mock generator; JWT admin auth; realtime activity via SSE
