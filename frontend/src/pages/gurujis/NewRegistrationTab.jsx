@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import DateRangeFilter from "@/components/DateRangeFilter";
 import DocumentPreviewDialog from "@/components/DocumentPreviewDialog";
 import { resolveRangeParams } from "@/lib/filters";
+import { downloadDocument } from "@/lib/download";
 import { CheckCircle, XCircle, Certificate, Eye, DownloadSimple } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -117,15 +118,13 @@ const NewRegistrationTab = ({ onChanged }) => {
                             >
                               <Eye size={10} /> View
                             </button>
-                            <a
-                              href={g.aadhaar_image}
-                              download={`aadhaar-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
-                              onClick={(e) => e.stopPropagation()}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); downloadDocument(g.aadhaar_image, `aadhaar-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`); }}
                               data-testid={`download-aadhaar-${g.id}`}
                               className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
                             >
                               <DownloadSimple size={10} /> Save
-                            </a>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -150,15 +149,13 @@ const NewRegistrationTab = ({ onChanged }) => {
                           >
                             <Certificate size={10} /> View
                           </button>
-                          <a
-                            href={g.cert_image}
-                            download={`certification-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
-                            onClick={(e) => e.stopPropagation()}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); downloadDocument(g.cert_image, `certification-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`); }}
                             data-testid={`download-cert-${g.id}`}
                             className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
                           >
                             <DownloadSimple size={10} /> Save
-                          </a>
+                          </button>
                         </div>
                       </div>
                     </td>

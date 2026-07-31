@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only retest against the public URL completed. After fixing an allowed compile-blocking duplicate fragment and missing import in NewRegistrationTab, pending Aadhaar and Certification Save controls both emitted real Chromium download events with correct filenames and no same-tab navigation. DocRow Aadhaar/Certification and fullscreen Download also emitted downloads; pending and approved View flows opened the shared 1843x994 dialog (96% x 92% of 1920x1080). PAN remained absent, Paid and blacklist/restore passed with state restored, and Approve remained visible/enabled. One requested structural condition remains unmet: DocRow still duplicates its own Blob downloader instead of using the shared helper.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Refactor GurujiProfileSheet DocRow to import and call downloadDocument(image, filename), then remove its duplicate local fetch/Blob/anchor implementation so all requested entry points use the shared helper."
+  ],
+  "critical_code_review_comments": [
+    "GurujiProfileSheet.jsx lines 250-270 still implement a separate downloader and do not import @/lib/download, contrary to the explicit shared-helper regression requirement. Runtime download behavior passes, but the duplication can make fallback and future fixes diverge.",
+    "The submitted NewRegistrationTab initially could not compile because lines 196-201 contained a duplicated malformed JSX tail, and downloadDocument was called without an import. QA removed the malformed duplicate and added the import under the allowed minor compile-blocker scope; yarn build now succeeds with warnings only."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/gurujis/NewRegistrationTab.jsx",
+    "/app/test_reports/iteration_9.json"
+  ],
+  "success_rate": {
+    "backend": "Not tested (frontend-only request)",
+    "frontend": "95%: all requested browser behaviors passed; 1 structural shared-helper requirement remains"
+  },
+  "seed_data_creation": "None. One Paid state and one blacklist state were toggled and restored. Approve was checked visible/enabled but not clicked to avoid permanently changing seeded pending data.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "At 1920x1080, first pending row Aadhaar and Certification Save each emitted a browser download with aadhaar-*.jpg/certification-*.jpg and kept /gurujis in the same tab. Fullscreen and approved DocRow downloads also passed. The dialog measured 1843x994 after a 600ms animation wait. Build passes after QA fixed NewRegistrationTab's malformed duplicate tail and missing helper import. Only verify that GurujiProfileSheet DocRow is refactored to the shared helper and rerun yarn build/static search.",
+  "rca_of_the_issue": "The functional pending-row defect from iteration 8 is fixed by fetch-to-Blob downloads. The current submission accidentally included duplicated malformed JSX and omitted the helper import, which broke compilation until corrected in-scope. Separately, the shared-helper refactor was only applied to NewRegistrationTab and DocumentPreviewDialog; DocRow retained its old local Blob implementation."
+}

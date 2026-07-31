@@ -1,40 +1,16 @@
 import { useState } from "react";
-import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Eye, DownloadSimple, Spinner } from "@phosphor-icons/react";
+import { downloadDocument } from "@/lib/download";
 
 const DocumentPreviewDialog = ({ preview, onClose }) => {
   const [downloading, setDownloading] = useState(false);
 
-  const download = async () => {
-    if (!preview?.url) return;
+  const handleDownload = async () => {
+    if (!preview?.url || downloading) return;
     setDownloading(true);
-    try {
-      const res = await fetch(preview.url, { mode: "cors" });
-      if (!res.ok) throw new Error("fetch failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = preview.filename || "document.jpg";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast.success("Download started");
-    } catch {
-      // Fallback for CORS-restricted sources
-      const a = document.createElement("a");
-      a.href = preview.url;
-      a.download = preview.filename || "document.jpg";
-      a.rel = "noopener noreferrer";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      toast.info("Downloading via fallback");
-    } finally {
-      setDownloading(false);
-    }
+    await downloadDocument(preview.url, preview.filename || "document.jpg");
+    setDownloading(false);
   };
 
   return (
@@ -53,7 +29,7 @@ const DocumentPreviewDialog = ({ preview, onClose }) => {
             </DialogDescription>
           </div>
           <button
-            onClick={download}
+            onClick={handleDownload}
             disabled={downloading}
             data-testid="doc-fullscreen-download"
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-xs uppercase tracking-widest hover:bg-primary/90 transition-colors disabled:opacity-60"
