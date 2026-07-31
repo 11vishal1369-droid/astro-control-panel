@@ -422,7 +422,7 @@ class TestRegistrationDecisions:
         assert persisted.json()["status"] == "approved"
 
 
-# PAN document payloads and persistence introduced with Guruji blacklisting.
+# PAN document payloads, reachable assets, and persistence introduced with Guruji blacklisting.
 class TestPanDocumentSupport:
     def test_pending_and_approved_payloads_include_pan_fields(self, api_client):
         for path in ("/gurujis/pending", "/gurujis"):
@@ -434,6 +434,25 @@ class TestPanDocumentSupport:
                 assert isinstance(guruji["pan_number"], str) and guruji["pan_number"]
                 assert isinstance(guruji["pan_image"], str) and guruji["pan_image"]
                 assert isinstance(guruji["pan_approved"], bool)
+
+    def test_pending_and_approved_pan_images_are_reachable(self, api_client):
+        """PAN URLs returned for both states must resolve to actual image bytes."""
+        checked_urls = set()
+        for path in ("/gurujis/pending", "/gurujis"):
+            rows = api_get(api_client, path).json()["items"]
+            assert rows
+            for guruji in rows:
+                image_url = guruji["pan_image"]
+                if image_url in checked_urls:
+                    continue
+                image = requests.get(image_url, timeout=30)
+                assert image.status_code == 200, f"PAN image returned {image.status_code}: {image_url}"
+                assert image.headers.get("content-type", "").lower().startswith("image/"), (
+                    f"PAN URL is not an image: {image_url}"
+                )
+                assert len(image.content) > 0
+                checked_urls.add(image_url)
+        assert checked_urls
 
     def test_pan_toggle_unknown_id_returns_404(self, api_client):
         response = api_post(
@@ -545,19 +564,27 @@ class TestGurujiBlacklistLifecycle:
 
     @pytest.mark.parametrize(
         ("initial_status", "action"),
-        [("approved", "blacklist"), ("blacklisted", "unblacklist")],
+        [
+            ("pending", "approve"),
+            ("pending", "reject"),
+            ("approved", "blacklist"),
+            ("blacklisted", "unblacklist"),
+        ],
     )
     def test_concurrent_status_transition_only_one_request_succeeds(
         self, api_client, mongo_db, initial_status, action
     ):
-        candidate = api_get(api_client, "/gurujis").json()["items"][0]
+        if initial_status == "pending":
+            candidate = api_get(api_client, "/gurujis/pending").json()["items"][0]
+        else:
+            candidate = api_get(api_client, "/gurujis").json()["items"][0]
         original = mongo_db.gurujis.find_one({"id": candidate["id"]})
         try:
             set_fields = {"status": initial_status}
             if initial_status == "blacklisted":
                 set_fields["blacklisted_at"] = datetime.now().astimezone().isoformat()
             update = {"$set": set_fields}
-            if initial_status == "approved":
+            if initial_status != "blacklisted":
                 update["$unset"] = {"blacklisted_at": ""}
             mongo_db.gurujis.update_one({"id": candidate["id"]}, update)
 
@@ -565,21 +592,23 @@ class TestGurujiBlacklistLifecycle:
 
             def transition():
                 barrier.wait(timeout=5)
-                return requests.post(
+                response = requests.post(
                     f"{BASE_URL}/api/gurujis/{candidate['id']}/{action}", timeout=30
-                ).status_code
+                )
+                return response.status_code, response.json()
 
             with ThreadPoolExecutor(max_workers=2) as executor:
-                statuses = sorted(executor.map(lambda _: transition(), range(2)))
+                results = list(executor.map(lambda _: transition(), range(2)))
+            statuses = sorted(status for status, _ in results)
             assert statuses == [200, 409], (
-                f"Concurrent {action} calls returned {statuses}; exactly one transition must succeed"
+                f"Concurrent {action} calls returned {results}; exactly one transition must succeed"
             )
+            success = next(body for status, body in results if status == 200)
+            conflict = next(body for status, body in results if status == 409)
+            assert success["ok"] is True
+            assert isinstance(conflict.get("detail"), str) and conflict["detail"]
         finally:
-            restore_fields = {key: value for key, value in original.items() if key != "_id"}
-            restore_update = {"$set": restore_fields}
-            if "blacklisted_at" not in original:
-                restore_update["$unset"] = {"blacklisted_at": ""}
-            mongo_db.gurujis.update_one({"id": candidate["id"]}, restore_update)
+            mongo_db.gurujis.replace_one({"id": candidate["id"]}, original)
 
     @pytest.mark.parametrize("action", ["blacklist", "unblacklist"])
     def test_unknown_guruji_returns_404(self, api_client, action):

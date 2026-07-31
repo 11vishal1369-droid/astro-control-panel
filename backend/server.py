@@ -467,7 +467,7 @@ async def approve_guruji(guruji_id: str):
         raise HTTPException(status_code=404, detail="Guruji not found")
     if existing.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"Cannot approve — current status is {existing.get('status')}")
-    await db.gurujis.update_one(
+    res = await db.gurujis.update_one(
         {"id": guruji_id, "status": "pending"},
         {"$set": {
             "status": "approved",
@@ -476,6 +476,8 @@ async def approve_guruji(guruji_id: str):
             "approved_at": datetime.now(timezone.utc).isoformat(),
         }},
     )
+    if res.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
     return {"ok": True, "status": "approved"}
 
 
@@ -486,10 +488,12 @@ async def reject_guruji(guruji_id: str):
         raise HTTPException(status_code=404, detail="Guruji not found")
     if existing.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"Cannot reject — current status is {existing.get('status')}")
-    await db.gurujis.update_one(
+    res = await db.gurujis.update_one(
         {"id": guruji_id, "status": "pending"},
         {"$set": {"status": "rejected", "rejected_at": datetime.now(timezone.utc).isoformat()}},
     )
+    if res.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
     return {"ok": True, "status": "rejected"}
 
 
@@ -513,10 +517,12 @@ async def blacklist_guruji(guruji_id: str):
         raise HTTPException(status_code=404, detail="Guruji not found")
     if existing.get("status") != "approved":
         raise HTTPException(status_code=409, detail=f"Only approved gurujis can be blacklisted (current: {existing.get('status')})")
-    await db.gurujis.update_one(
+    res = await db.gurujis.update_one(
         {"id": guruji_id, "status": "approved"},
         {"$set": {"status": "blacklisted", "blacklisted_at": datetime.now(timezone.utc).isoformat()}},
     )
+    if res.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
     return {"ok": True, "status": "blacklisted"}
 
 
@@ -527,10 +533,12 @@ async def unblacklist_guruji(guruji_id: str):
         raise HTTPException(status_code=404, detail="Guruji not found")
     if existing.get("status") != "blacklisted":
         raise HTTPException(status_code=409, detail=f"Guruji is not blacklisted (current: {existing.get('status')})")
-    await db.gurujis.update_one(
+    res = await db.gurujis.update_one(
         {"id": guruji_id, "status": "blacklisted"},
         {"$set": {"status": "approved"}, "$unset": {"blacklisted_at": ""}},
     )
+    if res.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
     return {"ok": True, "status": "approved"}
 
 

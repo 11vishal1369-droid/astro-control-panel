@@ -24,25 +24,25 @@ const Gurujis = () => {
       </div>
 
       <Tabs defaultValue="registrations" className="w-full">
-        <TabsList className="bg-secondary/60 border border-border h-10 p-1 rounded-lg">
+        <TabsList className="bg-secondary/60 border border-border h-auto flex-wrap gap-1 p-1 rounded-lg justify-start w-full sm:w-auto sm:h-10 sm:flex-nowrap">
           <TabsTrigger
             value="registrations"
             data-testid="tab-registrations"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-4 h-8"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8"
           >
             New Registration
           </TabsTrigger>
           <TabsTrigger
             value="activity"
             data-testid="tab-activity"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-4 h-8"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8"
           >
             Activity / Consultations
           </TabsTrigger>
           <TabsTrigger
             value="blacklisted"
             data-testid="tab-blacklisted"
-            className="data-[state=active]:bg-rose-500 data-[state=active]:text-white text-sm px-4 h-8"
+            className="data-[state=active]:bg-rose-500 data-[state=active]:text-white text-sm px-3 sm:px-4 h-8"
           >
             See Blacklisted
           </TabsTrigger>
