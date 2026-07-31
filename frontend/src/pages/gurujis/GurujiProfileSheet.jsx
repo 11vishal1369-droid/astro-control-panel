@@ -5,12 +5,13 @@ import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import DateRangeFilter from "@/components/DateRangeFilter";
 import { resolveRangeParams } from "@/lib/filters";
 import {
   Star, Phone, IdentificationCard, Certificate, CheckCircle, ChatText,
-  VideoCamera, Wallet, Package, Sparkle,
+  VideoCamera, Wallet, Package, Sparkle, Prohibit, ArrowCounterClockwise, CreditCard,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -29,7 +30,7 @@ const TYPE_COLOR = {
   video: "text-primary border-primary/40 bg-primary/10",
 };
 
-const GurujiProfileSheet = ({ gurujiId, onClose }) => {
+const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
   const [guruji, setGuruji] = useState(null);
 
   const load = async () => {
@@ -62,12 +63,28 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
   const toggleDoc = async (docType, current) => {
     try {
       await axios.post(`${API}/gurujis/${gurujiId}/documents/${docType}`, { approved: !current });
-      setGuruji((g) => ({
-        ...g,
-        [docType === "aadhaar" ? "aadhaar_approved" : "cert_approved"]: !current,
-      }));
-      toast.success(`${docType === "aadhaar" ? "Aadhaar" : "Certification"} ${!current ? "approved" : "disapproved"}`);
+      const field = { aadhaar: "aadhaar_approved", pan: "pan_approved", certification: "cert_approved" }[docType];
+      setGuruji((g) => ({ ...g, [field]: !current }));
+      toast.success(`${docType.toUpperCase()} ${!current ? "approved" : "disapproved"}`);
     } catch { toast.error("Update failed"); }
+  };
+
+  const blacklist = async () => {
+    try {
+      await axios.post(`${API}/gurujis/${gurujiId}/blacklist`);
+      setGuruji((g) => ({ ...g, status: "blacklisted" }));
+      toast.success(`${guruji.name} blacklisted — barred from the Guruji app`);
+      onStatusChange?.();
+    } catch { toast.error("Blacklist failed"); }
+  };
+
+  const unblacklist = async () => {
+    try {
+      await axios.post(`${API}/gurujis/${gurujiId}/unblacklist`);
+      setGuruji((g) => ({ ...g, status: "approved" }));
+      toast.success(`${guruji.name} restored — app access re-enabled`);
+      onStatusChange?.();
+    } catch { toast.error("Restore failed"); }
   };
 
   return (
@@ -91,7 +108,18 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
               <div className="flex items-center gap-4">
                 <img src={guruji.photo} alt={guruji.name} className="h-16 w-16 rounded-full object-cover border border-primary/40" />
                 <div className="text-left min-w-0">
-                  <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Guruji Profile</div>
+                  <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground flex items-center gap-2">
+                    Guruji Profile
+                    {guruji.status === "blacklisted" ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-400">
+                        <Prohibit size={10} weight="bold" /> Blacklisted
+                      </span>
+                    ) : guruji.status === "approved" ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
+                        <CheckCircle size={10} weight="bold" /> Approved
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="text-2xl tracking-tight font-semibold text-foreground" data-testid="profile-name">{guruji.name}</div>
                   <div className="text-sm text-muted-foreground truncate flex items-center gap-2 mt-1">
                     <Sparkle size={12} className="text-primary" weight="duotone" /> {guruji.specialty}
@@ -100,6 +128,31 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
                   </div>
                 </div>
               </div>
+
+              {(guruji.status === "approved" || guruji.status === "blacklisted") && (
+                <div className="mt-4 flex justify-end">
+                  {guruji.status === "approved" ? (
+                    <Button
+                      onClick={blacklist}
+                      data-testid="blacklist-btn"
+                      variant="outline"
+                      size="sm"
+                      className="border-rose-500/40 text-rose-400 hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      <Prohibit size={14} className="mr-1.5" weight="bold" /> Blacklist Guruji
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={unblacklist}
+                      data-testid="unblacklist-btn"
+                      size="sm"
+                      className="bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400"
+                    >
+                      <ArrowCounterClockwise size={14} className="mr-1.5" weight="bold" /> Restore Access
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2 mt-4">
                 <MiniStat label="Rating" value={`★ ${guruji.avg_rating}`} accent testId="mini-rating" />
@@ -127,6 +180,15 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
                   approved={guruji.aadhaar_approved}
                   onToggle={() => toggleDoc("aadhaar", guruji.aadhaar_approved)}
                   testId="doc-aadhaar"
+                />
+                <DocRow
+                  icon={CreditCard}
+                  title="PAN Card"
+                  subtitle={guruji.pan_number}
+                  image={guruji.pan_image}
+                  approved={guruji.pan_approved}
+                  onToggle={() => toggleDoc("pan", guruji.pan_approved)}
+                  testId="doc-pan"
                 />
                 <DocRow
                   icon={Certificate}

@@ -64,6 +64,7 @@ UNSPLASH = {
     "female3": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "female4": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "aadhaar": "https://images.unsplash.com/photo-1554224155-6726b3ff858f?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
+    "pan":     "https://images.unsplash.com/photo-1616077167555-53155f88fe58?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
     "cert":    "https://images.unsplash.com/photo-1606326608606-aa0b62935f2b?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
     "product1":"https://images.unsplash.com/photo-1518709268805-4e9042af9f23?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
     "product2":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
@@ -147,6 +148,11 @@ def _rand_aadhaar(rng: random.Random) -> str:
     return f"{rng.randint(1000,9999)} {rng.randint(1000,9999)} {rng.randint(1000,9999)}"
 
 
+def _rand_pan(rng: random.Random) -> str:
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    return "".join(rng.choice(letters) for _ in range(5)) + f"{rng.randint(1000,9999)}" + rng.choice(letters)
+
+
 async def _seed_gurujis():
     """Idempotent seed. Only inserts if collections empty."""
     if await db.gurujis.count_documents({}) > 0:
@@ -168,6 +174,9 @@ async def _seed_gurujis():
             "aadhaar_number": _rand_aadhaar(rng),
             "aadhaar_image": UNSPLASH["aadhaar"],
             "aadhaar_approved": False,
+            "pan_number": _rand_pan(rng),
+            "pan_image": UNSPLASH["pan"],
+            "pan_approved": False,
             "cert_image": UNSPLASH["cert"],
             "cert_approved": False,
             "rate_chat": rng.randint(12, 22),
@@ -192,6 +201,9 @@ async def _seed_gurujis():
             "aadhaar_number": _rand_aadhaar(rng),
             "aadhaar_image": UNSPLASH["aadhaar"],
             "aadhaar_approved": True,
+            "pan_number": _rand_pan(rng),
+            "pan_image": UNSPLASH["pan"],
+            "pan_approved": True,
             "cert_image": UNSPLASH["cert"],
             "cert_approved": True,
             "rate_chat": g["rate_chat"],
@@ -486,12 +498,53 @@ class DocToggle(BaseModel):
 
 
 @api_router.post("/gurujis/{guruji_id}/documents/{doc_type}")
-async def toggle_document(guruji_id: str, doc_type: Literal["aadhaar", "certification"], body: DocToggle):
-    field = "aadhaar_approved" if doc_type == "aadhaar" else "cert_approved"
-    res = await db.gurujis.update_one({"id": guruji_id}, {"$set": {field: body.approved}})
+async def toggle_document(guruji_id: str, doc_type: Literal["aadhaar", "pan", "certification"], body: DocToggle):
+    field_map = {"aadhaar": "aadhaar_approved", "pan": "pan_approved", "certification": "cert_approved"}
+    res = await db.gurujis.update_one({"id": guruji_id}, {"$set": {field_map[doc_type]: body.approved}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Guruji not found")
     return {"ok": True, "doc_type": doc_type, "approved": body.approved}
+
+
+@api_router.post("/gurujis/{guruji_id}/blacklist")
+async def blacklist_guruji(guruji_id: str):
+    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Guruji not found")
+    if existing.get("status") != "approved":
+        raise HTTPException(status_code=409, detail=f"Only approved gurujis can be blacklisted (current: {existing.get('status')})")
+    await db.gurujis.update_one(
+        {"id": guruji_id, "status": "approved"},
+        {"$set": {"status": "blacklisted", "blacklisted_at": datetime.now(timezone.utc).isoformat()}},
+    )
+    return {"ok": True, "status": "blacklisted"}
+
+
+@api_router.post("/gurujis/{guruji_id}/unblacklist")
+async def unblacklist_guruji(guruji_id: str):
+    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Guruji not found")
+    if existing.get("status") != "blacklisted":
+        raise HTTPException(status_code=409, detail=f"Guruji is not blacklisted (current: {existing.get('status')})")
+    await db.gurujis.update_one(
+        {"id": guruji_id, "status": "blacklisted"},
+        {"$set": {"status": "approved"}, "$unset": {"blacklisted_at": ""}},
+    )
+    return {"ok": True, "status": "approved"}
+
+
+@api_router.get("/gurujis/blacklisted")
+async def list_blacklisted():
+    rows = await db.gurujis.find({"status": "blacklisted"}, {"_id": 0}).sort("blacklisted_at", -1).to_list(1000)
+    for r in rows:
+        agg = await db.consultations.aggregate([
+            {"$match": {"guruji_id": r["id"]}},
+            {"$group": {"_id": None, "total": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+        ]).to_list(1)
+        r["total_earnings"] = agg[0]["total"] if agg else 0
+        r["total_consultations"] = agg[0]["count"] if agg else 0
+    return {"items": rows, "total": len(rows)}
 
 
 @api_router.get("/gurujis")

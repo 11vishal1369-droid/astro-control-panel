@@ -1,7 +1,9 @@
 """Regression tests for dashboard and Gurujis APIs, filters, persistence, and approval workflows."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from threading import Barrier
 
 import pytest
 import requests
@@ -53,13 +55,16 @@ def assert_iso_datetime(value):
 def assert_guruji_base(g):
     required = {
         "id", "photo", "name", "phone", "aadhaar_number", "aadhaar_image",
-        "cert_image", "specialty", "registered_at", "status",
-        "rate_chat", "rate_call", "rate_video", "aadhaar_approved", "cert_approved",
+        "pan_number", "pan_image", "cert_image", "specialty", "registered_at", "status",
+        "rate_chat", "rate_call", "rate_video", "aadhaar_approved", "pan_approved", "cert_approved",
     }
     assert required <= set(g)
     assert all(isinstance(g[key], str) and g[key] for key in (
         "id", "photo", "name", "phone", "aadhaar_number", "aadhaar_image",
-        "cert_image", "specialty",
+        "pan_number", "pan_image", "cert_image", "specialty",
+    ))
+    assert all(isinstance(g[key], bool) for key in (
+        "aadhaar_approved", "pan_approved", "cert_approved",
     ))
     assert all(isinstance(g[key], int) and g[key] > 0 for key in ("rate_chat", "rate_call", "rate_video"))
     assert_iso_datetime(g["registered_at"])
@@ -321,7 +326,11 @@ class TestConsultationActivity:
 class TestDocumentPersistence:
     @pytest.mark.parametrize(
         ("doc_type", "field"),
-        [("aadhaar", "aadhaar_approved"), ("certification", "cert_approved")],
+        [
+            ("aadhaar", "aadhaar_approved"),
+            ("pan", "pan_approved"),
+            ("certification", "cert_approved"),
+        ],
     )
     def test_document_toggle_persists(self, api_client, doc_type, field):
         guruji = api_get(api_client, "/gurujis").json()["items"][0]
@@ -411,3 +420,169 @@ class TestRegistrationDecisions:
         persisted = api_get(api_client, f"/gurujis/{approved['id']}")
         assert persisted.status_code == 200
         assert persisted.json()["status"] == "approved"
+
+
+# PAN document payloads and persistence introduced with Guruji blacklisting.
+class TestPanDocumentSupport:
+    def test_pending_and_approved_payloads_include_pan_fields(self, api_client):
+        for path in ("/gurujis/pending", "/gurujis"):
+            response = api_get(api_client, path)
+            assert response.status_code == 200
+            rows = response.json()["items"]
+            assert rows
+            for guruji in rows:
+                assert isinstance(guruji["pan_number"], str) and guruji["pan_number"]
+                assert isinstance(guruji["pan_image"], str) and guruji["pan_image"]
+                assert isinstance(guruji["pan_approved"], bool)
+
+    def test_pan_toggle_unknown_id_returns_404(self, api_client):
+        response = api_post(
+            api_client,
+            "/gurujis/TEST_unknown_guruji/documents/pan",
+            {"approved": True},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Guruji not found"
+
+
+# Blacklist/restore lifecycle, status guards, aggregates, and approved-only exclusions.
+class TestGurujiBlacklistLifecycle:
+    def test_blacklist_excludes_activity_then_restore_reenables_it(self, api_client, mongo_db):
+        approved_before = api_get(api_client, "/gurujis").json()
+        candidate = next(g for g in approved_before["items"] if g["total_consultations"] > 0)
+        guruji_id = candidate["id"]
+        consultations_before = api_get(api_client, "/consultations").json()
+        candidate_rows_before = [
+            row for row in consultations_before["items"] if row["guruji_id"] == guruji_id
+        ]
+        assert len(candidate_rows_before) == candidate["total_consultations"] > 0
+        original = mongo_db.gurujis.find_one({"id": guruji_id})
+
+        try:
+            response = api_post(api_client, f"/gurujis/{guruji_id}/blacklist")
+            assert response.status_code == 200
+            assert response.json() == {"ok": True, "status": "blacklisted"}
+
+            duplicate = api_post(api_client, f"/gurujis/{guruji_id}/blacklist")
+            assert duplicate.status_code == 409
+            assert "current: blacklisted" in duplicate.json()["detail"]
+
+            profile = api_get(api_client, f"/gurujis/{guruji_id}")
+            assert profile.status_code == 200
+            assert profile.json()["status"] == "blacklisted"
+            assert_iso_datetime(profile.json()["blacklisted_at"])
+
+            approved_during = api_get(api_client, "/gurujis").json()
+            assert approved_during["total"] == approved_before["total"] - 1
+            assert guruji_id not in {g["id"] for g in approved_during["items"]}
+
+            activity_during = api_get(api_client, "/consultations").json()
+            assert guruji_id not in {row["guruji_id"] for row in activity_during["items"]}
+            assert activity_during["totals"]["total"] == (
+                consultations_before["totals"]["total"] - len(candidate_rows_before)
+            )
+            removed_amount = sum(row["amount"] for row in candidate_rows_before)
+            assert activity_during["totals"]["amount"] == (
+                consultations_before["totals"]["amount"] - removed_amount
+            )
+
+            blacklisted = api_get(api_client, "/gurujis/blacklisted")
+            assert blacklisted.status_code == 200
+            blacklisted_data = blacklisted.json()
+            row = next(g for g in blacklisted_data["items"] if g["id"] == guruji_id)
+            assert blacklisted_data["total"] == len(blacklisted_data["items"])
+            assert row["status"] == "blacklisted"
+            assert_iso_datetime(row["blacklisted_at"])
+            assert row["total_consultations"] == candidate["total_consultations"]
+            assert row["total_earnings"] == candidate["total_earnings"]
+            assert "_id" not in row
+
+            restore = api_post(api_client, f"/gurujis/{guruji_id}/unblacklist")
+            assert restore.status_code == 200
+            assert restore.json() == {"ok": True, "status": "approved"}
+
+            duplicate_restore = api_post(api_client, f"/gurujis/{guruji_id}/unblacklist")
+            assert duplicate_restore.status_code == 409
+            assert "current: approved" in duplicate_restore.json()["detail"]
+
+            restored_profile = api_get(api_client, f"/gurujis/{guruji_id}").json()
+            assert restored_profile["status"] == "approved"
+            assert "blacklisted_at" not in restored_profile
+            approved_after = api_get(api_client, "/gurujis").json()
+            assert approved_after["total"] == approved_before["total"]
+            assert guruji_id in {g["id"] for g in approved_after["items"]}
+            activity_after = api_get(api_client, "/consultations").json()
+            assert {row["id"] for row in activity_after["items"]} == {
+                row["id"] for row in consultations_before["items"]
+            }
+            assert activity_after["totals"] == consultations_before["totals"]
+            blacklisted_after = api_get(api_client, "/gurujis/blacklisted").json()
+            assert guruji_id not in {g["id"] for g in blacklisted_after["items"]}
+        finally:
+            restore_fields = {key: value for key, value in original.items() if key != "_id"}
+            update = {"$set": restore_fields}
+            if "blacklisted_at" not in original:
+                update["$unset"] = {"blacklisted_at": ""}
+            mongo_db.gurujis.update_one({"id": guruji_id}, update)
+
+    def test_blacklist_and_unblacklist_reject_other_statuses(self, api_client, mongo_db):
+        candidate = api_get(api_client, "/gurujis/pending").json()["items"][0]
+        original = mongo_db.gurujis.find_one({"id": candidate["id"]})
+        try:
+            for status in ("pending", "rejected"):
+                mongo_db.gurujis.update_one({"id": candidate["id"]}, {"$set": {"status": status}})
+                blacklist = api_post(api_client, f"/gurujis/{candidate['id']}/blacklist")
+                assert blacklist.status_code == 409
+                assert f"current: {status}" in blacklist.json()["detail"]
+                unblacklist = api_post(api_client, f"/gurujis/{candidate['id']}/unblacklist")
+                assert unblacklist.status_code == 409
+                assert f"current: {status}" in unblacklist.json()["detail"]
+                persisted = api_get(api_client, f"/gurujis/{candidate['id']}").json()
+                assert persisted["status"] == status
+        finally:
+            restore_fields = {key: value for key, value in original.items() if key != "_id"}
+            mongo_db.gurujis.update_one({"id": candidate["id"]}, {"$set": restore_fields})
+
+    @pytest.mark.parametrize(
+        ("initial_status", "action"),
+        [("approved", "blacklist"), ("blacklisted", "unblacklist")],
+    )
+    def test_concurrent_status_transition_only_one_request_succeeds(
+        self, api_client, mongo_db, initial_status, action
+    ):
+        candidate = api_get(api_client, "/gurujis").json()["items"][0]
+        original = mongo_db.gurujis.find_one({"id": candidate["id"]})
+        try:
+            set_fields = {"status": initial_status}
+            if initial_status == "blacklisted":
+                set_fields["blacklisted_at"] = datetime.now().astimezone().isoformat()
+            update = {"$set": set_fields}
+            if initial_status == "approved":
+                update["$unset"] = {"blacklisted_at": ""}
+            mongo_db.gurujis.update_one({"id": candidate["id"]}, update)
+
+            barrier = Barrier(2)
+
+            def transition():
+                barrier.wait(timeout=5)
+                return requests.post(
+                    f"{BASE_URL}/api/gurujis/{candidate['id']}/{action}", timeout=30
+                ).status_code
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                statuses = sorted(executor.map(lambda _: transition(), range(2)))
+            assert statuses == [200, 409], (
+                f"Concurrent {action} calls returned {statuses}; exactly one transition must succeed"
+            )
+        finally:
+            restore_fields = {key: value for key, value in original.items() if key != "_id"}
+            restore_update = {"$set": restore_fields}
+            if "blacklisted_at" not in original:
+                restore_update["$unset"] = {"blacklisted_at": ""}
+            mongo_db.gurujis.update_one({"id": candidate["id"]}, restore_update)
+
+    @pytest.mark.parametrize("action", ["blacklist", "unblacklist"])
+    def test_unknown_guruji_returns_404(self, api_client, action):
+        response = api_post(api_client, f"/gurujis/TEST_unknown_guruji/{action}")
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Guruji not found"
