@@ -1,0 +1,66 @@
+{
+  "summary": "Completed first full backend/UI integration test of the Gurujis section against the public URL. Backend passed 34/34 tests across seed contracts, date/type validation, aggregates, profile/reviews/orders/history, paid/doc persistence, approval/rejection, and dashboard regression. Core frontend flows render and persist, but three profile/registration date preset filters are ignored, History Paid updates reset the sheet to Profile, and dialogs emit accessibility warnings.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "GurujiProfileSheet History",
+        "issue": "Toggling a History Paid switch persists, but immediately unmounts the History view and resets the sheet to the default Profile tab.",
+        "selector": "[data-testid^='prof-paid-']",
+        "priority": "HIGH"
+      },
+      {
+        "component": "Document preview and profile sheet dialogs",
+        "issue": "Radix logs missing DialogTitle/Description accessibility warnings while the sheet opens/loading and when document previews open.",
+        "selector": "[data-testid='guruji-profile-sheet'], [data-testid='doc-preview-dialog']",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Registration, Orders, and History preset date filtering",
+        "issue": "Selecting Today changes the visible filter label but sends no dates and does not narrow results: pending remains 8, Orders remains 4, and History remains 34. Activity preset filtering works correctly (110 to 1).",
+        "affected_selectors": [
+          "[data-testid='pending-list'] [data-testid='date-range-filter-trigger']",
+          "[data-testid='orders-list']",
+          "[data-testid='prof-consultations-list']"
+        ]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Translate DateRangeFilter presets to start_date/end_date in NewRegistrationTab, OrdersPanel, and ConsultationsPanel, as ActivityTab already does.",
+    "Keep profile tabs mounted during wallet refresh or update guruji totals in place so a History Paid toggle does not reset the user to Profile.",
+    "Add an always-mounted accessible SheetTitle/description during profile loading and DialogDescription for document preview.",
+    "Constrain approve/reject updates to status=pending and return a conflict/validation response for invalid state transitions.",
+    "Restore both items and totals if ActivityTab's optimistic Paid API request fails."
+  ],
+  "critical_code_review_comments": [
+    "approve_guruji and reject_guruji match only by id, so an approved guruji can be rejected and a rejected guruji can be re-approved; decisions should enforce the pending state atomically.",
+    "NewRegistrationTab, OrdersPanel, and ConsultationsPanel only serialize explicit start_date/end_date; their shared DateRangeFilter exposes presets that are silently ignored.",
+    "ConsultationsPanel invokes parent load() after a Paid update; load sets profile loading=true, unmounting the entire Tabs tree and remounting it at defaultValue=profile.",
+    "ActivityTab's Paid failure handler restores only items from prev and leaves paid/unpaid summary totals in the incorrect optimistic state."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/iteration_3.json"
+  ],
+  "success_rate": {
+    "backend": "100% (34/34)",
+    "frontend": "88% of requested Gurujis and dashboard regression checks"
+  },
+  "seed_data_creation": "None. Approval/rejection, Paid, and document states were exercised and restored; final state verified at 8 pending, 10 approved, 351 consultations, ₹328243 total, ₹195102 paid, and ₹133141 unpaid.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Retest Today/7d presets in New Registration, profile Orders, and profile History. Retest a History Paid switch and confirm the History tab remains active while Wallet values refresh. Backend baseline is clean at 8 pending/10 approved and all 34 tests pass. Activity Today filtering, Activity type filtering, Activity Paid persistence/totals, profile tabs, docs, ratings, orders, History type filter, Wallet, UI approval removal, and dashboard KPIs passed.",
+  "rca_of_the_issue": "Preset filter RCA: DateRangeFilter emits {preset, start_date:null, end_date:null}, but NewRegistrationTab, OrdersPanel, and ConsultationsPanel add query dates only when both explicit dates exist; unlike ActivityTab, they never translate presets. History reset RCA: successful Paid update calls onPaidChange -> parent load() -> loading=true, replacing and unmounting the Tabs tree; remount applies defaultValue=profile. Accessibility RCA: SheetContent renders a loading div before SheetTitle exists, and document DialogContent has no DialogDescription."
+}
