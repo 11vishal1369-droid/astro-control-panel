@@ -42,3 +42,11 @@ Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, T
 - Frontend: `/gurujis` page with two tabs (New Registration + Activity), profile drawer with 5 tabs (Profile · Ratings · Orders · History · Wallet), Paid switch mirrors to wallet in-place.
 - Shared helper `lib/filters.js#resolveRangeParams` for preset→date-range translation.
 - Verified iteration_4: 36/36 backend serial, all frontend regressions green.
+
+## Iteration 5–6 (Gurujis: PAN + Blacklist — 2026-02)
+- Added PAN card as a third document (`pan_number`, `pan_image`, `pan_approved`) alongside Aadhaar + Certification.
+- Blacklist workflow: `POST /gurujis/{id}/blacklist` (approved→blacklisted), `POST /gurujis/{id}/unblacklist` (blacklisted→approved), `GET /gurujis/blacklisted`. All state transitions guarded via `modified_count` check → race-safe 409.
+- Blacklisted gurujis excluded from `/gurujis` and `/consultations` — they cannot be selected for new consultations.
+- New third tab "See Blacklisted" with grayscale avatars, Restore action, and Get Info drilldown. Approved profile now shows a red "Blacklist Guruji" button; blacklisted profile shows a green "Restore Access" button.
+- Fixed race condition (modified_count guard), mobile tab wrap, and broken PAN image URL.
+- Verified iteration_6: 17/17 focused backend + 100% frontend regression checks.
