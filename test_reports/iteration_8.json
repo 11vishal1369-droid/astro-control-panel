@@ -1,0 +1,51 @@
+{
+  "summary": "Retested Gurujis Aadhaar/Certification document fixes and listed smoke flows against the public URL. Shared pending/approved previews are 1843×994 at 1920×1080 (96% width, 92% height), both document types load, and fullscreen Download emits real browser download events. Pending rows expose all four requested controls, but their direct Save/Download links do not download: both navigate the admin page to the cross-origin image. Approve, Paid-to-Wallet, blacklist/restore, PAN removal, and final 8/10/0 seed state passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Pending Guruji row-level Aadhaar and Certification downloads",
+        "issue": "Clicking either pending row Download/Save control emits no browser download and navigates the current admin tab to the Unsplash image URL. Both document types reproduce consistently.",
+        "affected_selectors": [
+          "[data-testid^='download-aadhaar-']",
+          "[data-testid^='download-cert-']"
+        ]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration8.xml",
+    "/app/test_reports/pytest/pytest_results_iteration8_focused.xml"
+  ],
+  "action_items": [
+    "Replace NewRegistrationTab's cross-origin anchor downloads with the same fetch→Blob→a[download] helper used by DocumentPreviewDialog, then verify real download events for both pending Aadhaar and Certification row controls.",
+    "Make DocumentPreviewDialog's catch fallback avoid same-tab navigation; its cross-origin a[download] fallback is also ignored by browsers when fetch/CORS fails."
+  ],
+  "critical_code_review_comments": [
+    "NewRegistrationTab renders direct cross-origin <a download> links. Chromium ignores download for cross-origin URLs without a supporting Content-Disposition header, causing same-tab navigation instead of download; this exactly reproduces for both pending document controls.",
+    "DocumentPreviewDialog's primary Blob path works for current seeded images, but its catch path repeats the same cross-origin a[download] pattern. A CORS failure would therefore navigate away rather than provide the claimed graceful download fallback."
+  ],
+  "updated_files": [
+    "/app/test_reports/pytest/pytest_results_iteration8.xml",
+    "/app/test_reports/pytest/pytest_results_iteration8_focused.xml",
+    "/app/test_reports/iteration_8.json"
+  ],
+  "success_rate": {
+    "backend": "100% of focused requested contracts (13/13 serial); full suite 46/47 in parallel with the lone shared-seed race passing on serial retry",
+    "frontend": "90% of requested document and smoke checks; all pass except the two pending row-level direct downloads"
+  },
+  "flaky_tests": [
+    "TestDocumentPersistence::test_document_toggle_persists[aadhaar-aadhaar_approved] failed once only under xdist because another worker concurrently mutated the same first approved seeded Guruji; it passed on immediate serial retry. This is test-data isolation, not a reproduced API defect."
+  ],
+  "seed_data_creation": "None. Aadhaar approval, one consultation Paid state, and one Guruji blacklist state were toggled and restored. Final public API state verified: 8 pending, 10 approved, 0 blacklisted.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use a settled-dialog wait before size measurement because Radix opens with a 95% zoom animation; after 500 ms the shared dialog measured 1843×994 at 1920×1080. Fullscreen Blob downloads passed for pending Aadhaar, pending Certification, and approved Aadhaar. Retest only direct pending download-aadhaar-* and download-cert-* after replacing anchors with Blob download behavior, plus the fallback path if made testable.",
+  "rca_of_the_issue": "The remaining defect is caused by NewRegistrationTab using href=<cross-origin Unsplash URL> with the HTML download attribute. Browsers ignore download on cross-origin resources unless the response opts into attachment delivery, so the click performs normal same-tab navigation. The fullscreen path succeeds because it fetches the resource as a Blob, creates a same-origin object URL, and clicks that URL with a filename."
+}

@@ -4,9 +4,9 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import DocumentPreviewDialog from "@/components/DocumentPreviewDialog";
 import { resolveRangeParams } from "@/lib/filters";
-import { CheckCircle, XCircle, IdentificationCard, Certificate, Eye } from "@phosphor-icons/react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { CheckCircle, XCircle, Certificate, Eye, DownloadSimple } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -96,35 +96,71 @@ const NewRegistrationTab = ({ onChanged }) => {
                       {format(new Date(g.registered_at), "d MMM yyyy, HH:mm")}
                     </td>
                     <td className="px-6 py-4">
-                      <button
-                        onClick={() => setPreview({ url: g.aadhaar_image, title: `Aadhaar — ${g.aadhaar_number}` })}
-                        className="group inline-flex items-center gap-2 text-left"
-                        data-testid={`view-aadhaar-${g.id}`}
-                      >
-                        <div className="h-10 w-14 rounded border border-border bg-secondary overflow-hidden">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setPreview({ url: g.aadhaar_image, title: `Aadhaar — ${g.aadhaar_number}`, filename: `aadhaar-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
+                          className="h-10 w-14 rounded border border-border bg-secondary overflow-hidden group relative"
+                          data-testid={`view-aadhaar-${g.id}`}
+                        >
                           <img src={g.aadhaar_image} alt="aadhaar" className="h-full w-full object-cover" />
-                        </div>
-                        <div>
-                          <div className="text-xs tabular-nums">{g.aadhaar_number}</div>
-                          <div className="text-[10px] text-muted-foreground group-hover:text-primary inline-flex items-center gap-1">
-                            <Eye size={10} /> View
+                          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <Eye size={14} className="text-white" weight="bold" />
+                          </div>
+                        </button>
+                        <div className="min-w-0">
+                          <div className="text-xs tabular-nums truncate">{g.aadhaar_number}</div>
+                          <div className="flex items-center gap-1 mt-1">
+                            <button
+                              onClick={() => setPreview({ url: g.aadhaar_image, title: `Aadhaar — ${g.aadhaar_number}`, filename: `aadhaar-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
+                              data-testid={`view-aadhaar-btn-${g.id}`}
+                              className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+                            >
+                              <Eye size={10} /> View
+                            </button>
+                            <a
+                              href={g.aadhaar_image}
+                              download={`aadhaar-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
+                              onClick={(e) => e.stopPropagation()}
+                              data-testid={`download-aadhaar-${g.id}`}
+                              className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+                            >
+                              <DownloadSimple size={10} /> Save
+                            </a>
                           </div>
                         </div>
-                      </button>
+                      </div>
                     </td>
                     <td className="px-6 py-4">
-                      <button
-                        onClick={() => setPreview({ url: g.cert_image, title: `Certification — ${g.name}` })}
-                        className="group inline-flex items-center gap-2"
-                        data-testid={`view-cert-${g.id}`}
-                      >
-                        <div className="h-10 w-14 rounded border border-border bg-secondary overflow-hidden">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setPreview({ url: g.cert_image, title: `Certification — ${g.name}`, filename: `certification-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
+                          className="h-10 w-14 rounded border border-border bg-secondary overflow-hidden group relative"
+                          data-testid={`view-cert-${g.id}`}
+                        >
                           <img src={g.cert_image} alt="cert" className="h-full w-full object-cover" />
+                          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <Eye size={14} className="text-white" weight="bold" />
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setPreview({ url: g.cert_image, title: `Certification — ${g.name}`, filename: `certification-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
+                            data-testid={`view-cert-btn-${g.id}`}
+                            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+                          >
+                            <Certificate size={10} /> View
+                          </button>
+                          <a
+                            href={g.cert_image}
+                            download={`certification-${g.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
+                            onClick={(e) => e.stopPropagation()}
+                            data-testid={`download-cert-${g.id}`}
+                            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+                          >
+                            <DownloadSimple size={10} /> Save
+                          </a>
                         </div>
-                        <div className="text-[10px] text-muted-foreground group-hover:text-primary inline-flex items-center gap-1">
-                          <Certificate size={12} /> View
-                        </div>
-                      </button>
+                      </div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">
@@ -155,19 +191,7 @@ const NewRegistrationTab = ({ onChanged }) => {
         )}
       </div>
 
-      <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
-        <DialogContent className="bg-card border-border max-w-2xl" data-testid="doc-preview-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <IdentificationCard size={18} className="text-primary" /> {preview?.title}
-            </DialogTitle>
-            <DialogDescription>Verify the uploaded document image before approving.</DialogDescription>
-          </DialogHeader>
-          {preview?.url ? (
-            <img src={preview.url} alt="document" className="w-full rounded border border-border" />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <DocumentPreviewDialog preview={preview} onClose={() => setPreview(null)} />
     </div>
   );
 };

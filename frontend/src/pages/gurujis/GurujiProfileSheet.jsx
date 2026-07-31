@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import DocumentPreviewDialog from "@/components/DocumentPreviewDialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -219,41 +219,7 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
         )}
       </SheetContent>
 
-      <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
-        <DialogContent
-          className="bg-card border-border max-w-5xl w-[95vw] p-0 overflow-hidden"
-          data-testid="doc-fullscreen"
-        >
-          <DialogHeader className="p-4 border-b border-border">
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <Eye size={16} className="text-primary" weight="duotone" /> {preview?.title}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Full-resolution document view. Right-click the image or use Download to save.
-            </DialogDescription>
-          </DialogHeader>
-          {preview?.url ? (
-            <div className="relative bg-black">
-              <img
-                src={preview.url}
-                alt="document"
-                className="w-full max-h-[80vh] object-contain bg-[#0b0b0d]"
-                data-testid="doc-fullscreen-img"
-              />
-              <a
-                href={preview.url}
-                download={preview.filename || "document.jpg"}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="doc-fullscreen-download"
-                className="absolute top-3 right-3 inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-xs uppercase tracking-widest hover:bg-primary/90 transition-colors"
-              >
-                <DownloadSimple size={13} weight="bold" /> Download
-              </a>
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <DocumentPreviewDialog preview={preview} onClose={() => setPreview(null)} />
     </Sheet>
   );
 };
