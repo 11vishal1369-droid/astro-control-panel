@@ -50,3 +50,10 @@ Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, T
 - New third tab "See Blacklisted" with grayscale avatars, Restore action, and Get Info drilldown. Approved profile now shows a red "Blacklist Guruji" button; blacklisted profile shows a green "Restore Access" button.
 - Fixed race condition (modified_count guard), mobile tab wrap, and broken PAN image URL.
 - Verified iteration_6: 17/17 focused backend + 100% frontend regression checks.
+
+## Iteration 7–9 (Docs UX — 2026-02)
+- Removed PAN Card entirely (frontend + backend seed + endpoint whitelist). Every guruji profile now has exactly two documents: Aadhaar + Certification.
+- Each document exposes View (opens full-screen `DocumentPreviewDialog`) and Download controls in every context — pending list rows, approved profile DocRow, and inside the fullscreen dialog itself.
+- Downloads unified through `/app/frontend/src/lib/download.js` (`downloadDocument(url, filename)`), which fetches → Blob → object URL so browser download events fire even for cross-origin images. Graceful fallback opens in new tab if fetch/CORS fails.
+- Fullscreen dialog is truly viewport-sized (`w-screen h-screen sm:w-[96vw] sm:h-[92vh]`) — measured 1843×994 at 1920×1080 (96% × 92%).
+- Verified iteration_9: all functional tests green (100% frontend browser download events captured for pending + approved paths). Prod build `yarn build` compiles clean with zero ESLint errors.

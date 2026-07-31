@@ -30,7 +30,10 @@ const NewRegistrationTab = ({ onChanged }) => {
     }
   };
 
-  useEffect(() => { fetchList(); /* eslint-disable-next-line */ }, [filter]);
+  useEffect(() => {
+    fetchList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter]);
 
   const approve = async (g) => {
     try {

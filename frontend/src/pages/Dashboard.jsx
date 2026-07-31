@@ -65,16 +65,15 @@ const Dashboard = () => {
 
   const isAllTime = filter.preset === "all_time" || (!filter.preset && !filter.start_date);
 
-  const chartData = useMemo(
-    () =>
-      trend.map((r) => ({
-        date: r.date,
-        Earnings: r.earnings,
-        Consultations: r.consultations,
-        Users: r.new_users,
-      })),
-    [trend]
-  );
+  const chartData = useMemo(() => {
+    const t = data?.trend ?? [];
+    return t.map((r) => ({
+      date: r.date,
+      Earnings: r.earnings,
+      Consultations: r.consultations,
+      Users: r.new_users,
+    }));
+  }, [data]);
 
   return (
     <div className="space-y-6" data-testid="dashboard-page">

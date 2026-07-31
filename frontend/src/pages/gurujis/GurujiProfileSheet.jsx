@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import DateRangeFilter from "@/components/DateRangeFilter";
 import { resolveRangeParams } from "@/lib/filters";
+import { downloadDocument } from "@/lib/download";
 import {
   Star, Phone, IdentificationCard, Certificate, CheckCircle, ChatText,
   VideoCamera, Wallet, Package, Sparkle, Prohibit, ArrowCounterClockwise,
-  Eye, DownloadSimple, X as XIcon,
+  Eye, DownloadSimple,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -248,25 +249,14 @@ const RateCard = ({ guruji }) => (
 );
 
 const DocRow = ({ icon: Icon, title, subtitle, image, filename, approved, onToggle, onView, testId }) => {
-  const download = async (e) => {
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async (e) => {
     e.stopPropagation();
-    try {
-      const res = await fetch(image, { mode: "cors" });
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename || "document.jpg";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast.success("Download started");
-    } catch {
-      // fallback — open in new tab
-      window.open(image, "_blank");
-      toast.info("Opened in new tab");
-    }
+    if (downloading) return;
+    setDownloading(true);
+    await downloadDocument(image, filename || "document.jpg");
+    setDownloading(false);
   };
 
   return (
@@ -294,9 +284,10 @@ const DocRow = ({ icon: Icon, title, subtitle, image, filename, approved, onTogg
             <Eye size={11} /> View
           </button>
           <button
-            onClick={download}
+            onClick={handleDownload}
+            disabled={downloading}
             data-testid={`${testId}-download`}
-            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-2 py-1 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-2 py-1 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors disabled:opacity-60"
           >
             <DownloadSimple size={11} /> Download
           </button>
@@ -436,7 +427,10 @@ const ConsultationsPanel = ({ gurujiId, onPaidDelta }) => {
     } catch { toast.error("Failed to load history"); }
     finally { setLoading(false); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [gurujiId, filter, typeFilter]);
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gurujiId, filter, typeFilter]);
 
   const togglePaid = async (row, next) => {
     setRows((prev) => prev.map((x) => x.id === row.id ? { ...x, paid: next } : x));

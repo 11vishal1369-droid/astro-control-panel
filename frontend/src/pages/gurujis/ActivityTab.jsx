@@ -44,7 +44,10 @@ const ActivityTab = ({ onOpenProfile }) => {
     }
   };
 
-  useEffect(() => { fetchData(); /* eslint-disable-next-line */ }, [filter, typeFilter]);
+  useEffect(() => {
+    fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter, typeFilter]);
 
   const togglePaid = async (row, next) => {
     const snapshot = data;
