@@ -35,3 +35,10 @@ Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, T
 - **P1:** E-commerce (products/orders), Content & Language (i18n copies + push templates)
 - **P2:** Support & Notifications (tickets + broadcast), System Settings (roles, commission, feature flags)
 - **P2:** Real MongoDB models replacing mock generator; JWT admin auth; realtime activity via SSE
+
+## Iteration 3–4 (Gurujis section — 2026-02)
+- Backend: `/api/gurujis/pending`, `/gurujis/{id}/approve|reject` (409 guard on non-pending), `/gurujis/{id}/documents/{aadhaar|certification}`, `/gurujis`, `/gurujis/{id}`, `/gurujis/{id}/reviews|orders|consultations`, `/consultations` (approved-only + type filter), `/consultations/{id}/paid`.
+- MongoDB seed on startup (idempotent): 8 pending + 10 approved gurujis, per-minute rate cards (chat/call/video), ~350 consultations, reviews, orders.
+- Frontend: `/gurujis` page with two tabs (New Registration + Activity), profile drawer with 5 tabs (Profile · Ratings · Orders · History · Wallet), Paid switch mirrors to wallet in-place.
+- Shared helper `lib/filters.js#resolveRangeParams` for preset→date-range translation.
+- Verified iteration_4: 36/36 backend serial, all frontend regressions green.

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
@@ -76,14 +76,13 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
         side="right"
         className="w-full sm:max-w-2xl bg-card border-border p-0 overflow-y-auto"
         data-testid="guruji-profile-sheet"
-        aria-describedby="guruji-profile-desc"
       >
         <SheetTitle className="sr-only" data-testid="sheet-a11y-title">
           {guruji?.name ? `Guruji Profile — ${guruji.name}` : "Guruji Profile"}
         </SheetTitle>
-        <span id="guruji-profile-desc" className="sr-only">
+        <SheetDescription className="sr-only">
           Guruji profile with documents, ratings, orders, consultation history and wallet.
-        </span>
+        </SheetDescription>
         {!guruji ? (
           <div className="p-8 text-sm text-muted-foreground">Loading profile…</div>
         ) : (
