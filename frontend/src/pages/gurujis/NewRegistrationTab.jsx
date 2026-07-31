@@ -4,8 +4,9 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import { resolveRangeParams } from "@/lib/filters";
 import { CheckCircle, XCircle, IdentificationCard, Certificate, Eye } from "@phosphor-icons/react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -18,11 +19,7 @@ const NewRegistrationTab = ({ onChanged }) => {
   const fetchList = async () => {
     setLoading(true);
     try {
-      const params = {};
-      if (filter.start_date && filter.end_date) {
-        params.start_date = filter.start_date;
-        params.end_date = filter.end_date;
-      }
+      const params = resolveRangeParams(filter);
       const res = await axios.get(`${API}/gurujis/pending`, { params });
       setItems(res.data.items);
     } catch (e) {
@@ -164,6 +161,7 @@ const NewRegistrationTab = ({ onChanged }) => {
             <DialogTitle className="flex items-center gap-2">
               <IdentificationCard size={18} className="text-primary" /> {preview?.title}
             </DialogTitle>
+            <DialogDescription>Verify the uploaded document image before approving.</DialogDescription>
           </DialogHeader>
           {preview?.url ? (
             <img src={preview.url} alt="document" className="w-full rounded border border-border" />

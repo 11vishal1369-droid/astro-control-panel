@@ -1,0 +1,50 @@
+{
+  "summary": "Retested all requested Gurujis regressions against the public URL. Backend passed 36/36 serial tests including new 409 checks. Registration, Orders, and History presets now narrow and restore results; History Paid stays active and updates Wallet in place; Activity rollback and smoke flows pass. One accessibility regression remains: opening the profile sheet still emits Radix missing-Description warnings.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "GurujiProfileSheet",
+        "issue": "Opening the profile sheet emits Radix `Missing Description or aria-describedby={undefined}` twice. The always-mounted SheetTitle exists and document preview is warning-free, but the sheet description is still not registered with Radix.",
+        "selector": "[data-testid='guruji-profile-sheet']",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration4.xml"
+  ],
+  "action_items": [
+    "Render the profile description with the exported SheetDescription primitive instead of a raw span, then confirm profile opening produces no Radix accessibility warning."
+  ],
+  "critical_code_review_comments": [
+    "GurujiProfileSheet supplies a raw `<span id='guruji-profile-desc'>`; Radix checks its own Description primitive/context, so the custom aria-describedby does not satisfy its accessibility validation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration4.xml",
+    "/app/test_reports/iteration_4.json"
+  ],
+  "success_rate": {
+    "backend": "100% (36/36 serial)",
+    "frontend": "94% of requested regression and smoke checks"
+  },
+  "seed_data_creation": "None. UI approval and Paid states were restored. Final baseline verified at 8 pending, 10 approved, 351 consultations, ₹328243 total, ₹195102 paid, and ₹133141 unpaid.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All functional regressions passed: Registration Today 8→0→8; Orders 4→0→4; History 34→1→34; Paid toggle kept History active and Wallet changed ₹14.2K/₹11.9K to ₹13.3K/₹12.8K, then restored; Activity video filter 110→28; forced Paid API 500 restored item and both totals; UI approval moved the record to approved and was restored. Profile-only a11y warning remains. Run state-mutating backend lifecycle tests with `-n 0`; parallel xdist workers can observe another worker's temporary approval and make the fixed seed-count assertion fail.",
+  "flaky_tests": [
+    {
+      "test": "TestPendingGurujis.test_pending_seed_contract under parallel xdist full-suite execution",
+      "failure_rate": "2 of 2 parallel retries in this iteration",
+      "reason": "Cross-worker test-data collision while TestRegistrationDecisions temporarily changes a seeded pending guruji; the same 36 tests pass 36/36 serially and final seed state is restored."
+    }
+  ],
+  "rca_of_the_issue": "Profile warning reproduction: open Gurujis → Activity → Get Info and inspect console; Radix logs the warning twice. GurujiProfileSheet uses SheetTitle correctly but uses a plain span for its description. Radix Dialog's accessibility validator does not recognize that span as its Description primitive, despite the custom aria-describedby attribute."
+}

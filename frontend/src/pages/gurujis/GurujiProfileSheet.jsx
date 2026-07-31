@@ -7,6 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import { resolveRangeParams } from "@/lib/filters";
 import {
   Star, Phone, IdentificationCard, Certificate, CheckCircle, ChatText,
   VideoCamera, Wallet, Package, Sparkle,
@@ -30,22 +31,33 @@ const TYPE_COLOR = {
 
 const GurujiProfileSheet = ({ gurujiId, onClose }) => {
   const [guruji, setGuruji] = useState(null);
-  const [loading, setLoading] = useState(false);
 
   const load = async () => {
-    setLoading(true);
     try {
       const res = await axios.get(`${API}/gurujis/${gurujiId}`);
       setGuruji(res.data);
     } catch { toast.error("Failed to load profile"); }
-    finally { setLoading(false); }
   };
 
   useEffect(() => {
-    if (gurujiId) load();
-    else setGuruji(null);
+    if (gurujiId) {
+      setGuruji(null);
+      load();
+    } else {
+      setGuruji(null);
+    }
     // eslint-disable-next-line
   }, [gurujiId]);
+
+  // In-place wallet update so switching Paid in the History tab does NOT
+  // unmount the Tabs tree (which would reset to defaultValue="profile").
+  const applyPaidDelta = (amount, nowPaid) => {
+    setGuruji((g) => g ? {
+      ...g,
+      total_paid:   g.total_paid   + (nowPaid ? amount : -amount),
+      total_unpaid: g.total_unpaid + (nowPaid ? -amount : amount),
+    } : g);
+  };
 
   const toggleDoc = async (docType, current) => {
     try {
@@ -64,8 +76,15 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
         side="right"
         className="w-full sm:max-w-2xl bg-card border-border p-0 overflow-y-auto"
         data-testid="guruji-profile-sheet"
+        aria-describedby="guruji-profile-desc"
       >
-        {loading || !guruji ? (
+        <SheetTitle className="sr-only" data-testid="sheet-a11y-title">
+          {guruji?.name ? `Guruji Profile — ${guruji.name}` : "Guruji Profile"}
+        </SheetTitle>
+        <span id="guruji-profile-desc" className="sr-only">
+          Guruji profile with documents, ratings, orders, consultation history and wallet.
+        </span>
+        {!guruji ? (
           <div className="p-8 text-sm text-muted-foreground">Loading profile…</div>
         ) : (
           <>
@@ -74,7 +93,7 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
                 <img src={guruji.photo} alt={guruji.name} className="h-16 w-16 rounded-full object-cover border border-primary/40" />
                 <div className="text-left min-w-0">
                   <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Guruji Profile</div>
-                  <SheetTitle className="text-2xl tracking-tight" data-testid="profile-name">{guruji.name}</SheetTitle>
+                  <div className="text-2xl tracking-tight font-semibold text-foreground" data-testid="profile-name">{guruji.name}</div>
                   <div className="text-sm text-muted-foreground truncate flex items-center gap-2 mt-1">
                     <Sparkle size={12} className="text-primary" weight="duotone" /> {guruji.specialty}
                     <span className="mx-1">•</span>
@@ -130,7 +149,7 @@ const GurujiProfileSheet = ({ gurujiId, onClose }) => {
               </TabsContent>
 
               <TabsContent value="consultations" className="mt-4">
-                <ConsultationsPanel gurujiId={gurujiId} onPaidChange={() => load()} />
+                <ConsultationsPanel gurujiId={gurujiId} onPaidDelta={applyPaidDelta} />
               </TabsContent>
 
               <TabsContent value="wallet" className="mt-4">
@@ -241,13 +260,8 @@ const OrdersPanel = ({ gurujiId }) => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    const params = {};
-    if (filter.start_date && filter.end_date) {
-      params.start_date = filter.start_date;
-      params.end_date = filter.end_date;
-    }
     setLoading(true);
-    axios.get(`${API}/gurujis/${gurujiId}/orders`, { params })
+    axios.get(`${API}/gurujis/${gurujiId}/orders`, { params: resolveRangeParams(filter) })
       .then((r) => setRows(r.data.items))
       .catch(() => toast.error("Failed to load orders"))
       .finally(() => setLoading(false));
@@ -297,18 +311,14 @@ const OrdersPanel = ({ gurujiId }) => {
   );
 };
 
-const ConsultationsPanel = ({ gurujiId, onPaidChange }) => {
+const ConsultationsPanel = ({ gurujiId, onPaidDelta }) => {
   const [filter, setFilter] = useState({ preset: "all_time", start_date: null, end_date: null });
   const [typeFilter, setTypeFilter] = useState("all");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const params = { type: typeFilter };
-    if (filter.start_date && filter.end_date) {
-      params.start_date = filter.start_date;
-      params.end_date = filter.end_date;
-    }
+    const params = { type: typeFilter, ...resolveRangeParams(filter) };
     setLoading(true);
     try {
       const r = await axios.get(`${API}/gurujis/${gurujiId}/consultations`, { params });
@@ -323,7 +333,7 @@ const ConsultationsPanel = ({ gurujiId, onPaidChange }) => {
     try {
       await axios.post(`${API}/consultations/${row.id}/paid`, { paid: next });
       toast.success(`Marked ${next ? "paid" : "unpaid"}`);
-      onPaidChange?.();
+      onPaidDelta?.(row.amount, next);
     } catch {
       setRows((prev) => prev.map((x) => x.id === row.id ? { ...x, paid: !next } : x));
       toast.error("Update failed");

@@ -399,3 +399,15 @@ class TestRegistrationDecisions:
         response = api_post(api_client, f"/gurujis/TEST_unknown_guruji/{action}")
         assert response.status_code == 404
         assert response.json()["detail"] == "Guruji not found"
+
+    @pytest.mark.parametrize("action", ["approve", "reject"])
+    def test_non_pending_guruji_decision_returns_409(self, api_client, action):
+        approved = api_get(api_client, "/gurujis").json()["items"][0]
+        response = api_post(api_client, f"/gurujis/{approved['id']}/{action}")
+        assert response.status_code == 409
+        detail = response.json().get("detail")
+        assert isinstance(detail, str)
+        assert "current status is approved" in detail
+        persisted = api_get(api_client, f"/gurujis/{approved['id']}")
+        assert persisted.status_code == 200
+        assert persisted.json()["status"] == "approved"

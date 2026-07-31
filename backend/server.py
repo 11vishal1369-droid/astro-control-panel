@@ -450,29 +450,34 @@ async def list_pending(
 
 @api_router.post("/gurujis/{guruji_id}/approve")
 async def approve_guruji(guruji_id: str):
-    now = datetime.now(timezone.utc).isoformat()
-    res = await db.gurujis.update_one(
-        {"id": guruji_id},
+    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Guruji not found")
+    if existing.get("status") != "pending":
+        raise HTTPException(status_code=409, detail=f"Cannot approve — current status is {existing.get('status')}")
+    await db.gurujis.update_one(
+        {"id": guruji_id, "status": "pending"},
         {"$set": {
             "status": "approved",
             "aadhaar_approved": True,
             "cert_approved": True,
-            "approved_at": now,
+            "approved_at": datetime.now(timezone.utc).isoformat(),
         }},
     )
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Guruji not found")
     return {"ok": True, "status": "approved"}
 
 
 @api_router.post("/gurujis/{guruji_id}/reject")
 async def reject_guruji(guruji_id: str):
-    res = await db.gurujis.update_one(
-        {"id": guruji_id},
+    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Guruji not found")
+    if existing.get("status") != "pending":
+        raise HTTPException(status_code=409, detail=f"Cannot reject — current status is {existing.get('status')}")
+    await db.gurujis.update_one(
+        {"id": guruji_id, "status": "pending"},
         {"$set": {"status": "rejected", "rejected_at": datetime.now(timezone.utc).isoformat()}},
     )
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Guruji not found")
     return {"ok": True, "status": "rejected"}
 
 

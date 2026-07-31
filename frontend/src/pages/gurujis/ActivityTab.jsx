@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import { resolveRangeParams } from "@/lib/filters";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Info, ChatText, Phone, VideoCamera } from "@phosphor-icons/react";
@@ -33,25 +34,7 @@ const ActivityTab = ({ onOpenProfile }) => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const params = { type: typeFilter };
-      if (filter.preset) params.preset = filter.preset;
-      if (filter.start_date && filter.end_date) {
-        params.start_date = filter.start_date;
-        params.end_date = filter.end_date;
-        delete params.preset;
-      }
-      // /consultations doesn't accept preset — translate presets locally
-      if (params.preset) {
-        const today = new Date();
-        const toISO = (d) => d.toISOString().slice(0, 10);
-        if (params.preset !== "all_time") {
-          const days = { today: 0, "7d": 6, "30d": 29, "90d": 89 }[params.preset];
-          const s = new Date(today); s.setDate(today.getDate() - days);
-          params.start_date = toISO(s);
-          params.end_date = toISO(today);
-        }
-        delete params.preset;
-      }
+      const params = { type: typeFilter, ...resolveRangeParams(filter) };
       const res = await axios.get(`${API}/consultations`, { params });
       setData(res.data);
     } catch {
@@ -64,7 +47,7 @@ const ActivityTab = ({ onOpenProfile }) => {
   useEffect(() => { fetchData(); /* eslint-disable-next-line */ }, [filter, typeFilter]);
 
   const togglePaid = async (row, next) => {
-    const prev = data.items;
+    const snapshot = data;
     setData((d) => ({
       ...d,
       items: d.items.map((x) => (x.id === row.id ? { ...x, paid: next } : x)),
@@ -78,7 +61,7 @@ const ActivityTab = ({ onOpenProfile }) => {
       await axios.post(`${API}/consultations/${row.id}/paid`, { paid: next });
       toast.success(`Marked ${next ? "paid" : "unpaid"} — reflected in Guruji app wallet`);
     } catch {
-      setData((d) => ({ ...d, items: prev }));
+      setData(snapshot);
       toast.error("Update failed");
     }
   };
