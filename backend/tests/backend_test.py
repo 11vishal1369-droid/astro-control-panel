@@ -55,16 +55,18 @@ def assert_iso_datetime(value):
 def assert_guruji_base(g):
     required = {
         "id", "photo", "name", "phone", "aadhaar_number", "aadhaar_image",
-        "pan_number", "pan_image", "cert_image", "specialty", "registered_at", "status",
-        "rate_chat", "rate_call", "rate_video", "aadhaar_approved", "pan_approved", "cert_approved",
+        "cert_image", "specialty", "registered_at", "status",
+        "rate_chat", "rate_call", "rate_video", "aadhaar_approved", "cert_approved",
     }
+    forbidden_pan_fields = {"pan_number", "pan_image", "pan_approved"}
     assert required <= set(g)
+    assert not (forbidden_pan_fields & set(g))
     assert all(isinstance(g[key], str) and g[key] for key in (
         "id", "photo", "name", "phone", "aadhaar_number", "aadhaar_image",
-        "pan_number", "pan_image", "cert_image", "specialty",
+        "cert_image", "specialty",
     ))
     assert all(isinstance(g[key], bool) for key in (
-        "aadhaar_approved", "pan_approved", "cert_approved",
+        "aadhaar_approved", "cert_approved",
     ))
     assert all(isinstance(g[key], int) and g[key] > 0 for key in ("rate_chat", "rate_call", "rate_video"))
     assert_iso_datetime(g["registered_at"])
@@ -322,13 +324,12 @@ class TestConsultationActivity:
         assert response.json().get("detail")
 
 
-# Document toggles must round-trip through Mongo-backed profile reads.
+# Aadhaar and certification document toggles must round-trip through Mongo-backed profile reads.
 class TestDocumentPersistence:
     @pytest.mark.parametrize(
         ("doc_type", "field"),
         [
             ("aadhaar", "aadhaar_approved"),
-            ("pan", "pan_approved"),
             ("certification", "cert_approved"),
         ],
     )
@@ -350,6 +351,18 @@ class TestDocumentPersistence:
                 api_client, f"/gurujis/{guruji['id']}/documents/{doc_type}", {"approved": original}
             )
             assert restore.status_code == 200
+
+    def test_pan_document_type_is_rejected_without_mutation(self, api_client):
+        guruji = api_get(api_client, "/gurujis").json()["items"][0]
+        before = api_get(api_client, f"/gurujis/{guruji['id']}").json()
+        response = api_post(
+            api_client, f"/gurujis/{guruji['id']}/documents/pan", {"approved": True}
+        )
+        assert response.status_code == 422
+        assert response.json().get("detail")
+        after = api_get(api_client, f"/gurujis/{guruji['id']}").json()
+        assert after == before
+        assert not ({"pan_number", "pan_image", "pan_approved"} & set(after))
 
 
 # Approval/rejection lifecycle; seeded status is restored after verification.
@@ -422,46 +435,30 @@ class TestRegistrationDecisions:
         assert persisted.json()["status"] == "approved"
 
 
-# PAN document payloads, reachable assets, and persistence introduced with Guruji blacklisting.
-class TestPanDocumentSupport:
-    def test_pending_and_approved_payloads_include_pan_fields(self, api_client):
+# PAN was removed: pending, approved, and full-profile contracts must never expose legacy fields.
+class TestPanRemoval:
+    PAN_FIELDS = {"pan_number", "pan_image", "pan_approved"}
+
+    def test_pending_approved_and_profile_payloads_exclude_pan_fields(self, api_client):
         for path in ("/gurujis/pending", "/gurujis"):
             response = api_get(api_client, path)
             assert response.status_code == 200
             rows = response.json()["items"]
             assert rows
             for guruji in rows:
-                assert isinstance(guruji["pan_number"], str) and guruji["pan_number"]
-                assert isinstance(guruji["pan_image"], str) and guruji["pan_image"]
-                assert isinstance(guruji["pan_approved"], bool)
+                assert not (self.PAN_FIELDS & set(guruji))
+                profile = api_get(api_client, f"/gurujis/{guruji['id']}")
+                assert profile.status_code == 200
+                assert not (self.PAN_FIELDS & set(profile.json()))
 
-    def test_pending_and_approved_pan_images_are_reachable(self, api_client):
-        """PAN URLs returned for both states must resolve to actual image bytes."""
-        checked_urls = set()
-        for path in ("/gurujis/pending", "/gurujis"):
-            rows = api_get(api_client, path).json()["items"]
-            assert rows
-            for guruji in rows:
-                image_url = guruji["pan_image"]
-                if image_url in checked_urls:
-                    continue
-                image = requests.get(image_url, timeout=30)
-                assert image.status_code == 200, f"PAN image returned {image.status_code}: {image_url}"
-                assert image.headers.get("content-type", "").lower().startswith("image/"), (
-                    f"PAN URL is not an image: {image_url}"
-                )
-                assert len(image.content) > 0
-                checked_urls.add(image_url)
-        assert checked_urls
-
-    def test_pan_toggle_unknown_id_returns_404(self, api_client):
+    def test_pan_is_rejected_before_guruji_lookup(self, api_client):
         response = api_post(
             api_client,
             "/gurujis/TEST_unknown_guruji/documents/pan",
             {"approved": True},
         )
-        assert response.status_code == 404
-        assert response.json()["detail"] == "Guruji not found"
+        assert response.status_code == 422
+        assert response.json().get("detail")
 
 
 # Blacklist/restore lifecycle, status guards, aggregates, and approved-only exclusions.

@@ -1,0 +1,59 @@
+{
+  "summary": "Tested PAN removal, Aadhaar/Certification persistence, approved and pending document previews/downloads, document approval toggles, blacklist/restore, Paid-to-Wallet syncing, and date/type filters against the public URL. Backend passed 47/47 tests. Approved document rows and row-level downloads work, but the new preview is not full-screen, its Download link opens the cross-origin image in a tab instead of downloading, and pending previews have no Download option.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "GurujiProfileSheet document preview",
+        "issue": "The dialog labeled as full-screen is constrained by max-w-5xl. At 1920x1080 it measured about 991x661 (52% of viewport width), so it is not a full-screen preview.",
+        "selector": "[data-testid='doc-fullscreen']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Approved Guruji full-screen document Download",
+        "issue": "For both Aadhaar and Certification, clicking the full-screen Download control opens the Unsplash image in a new tab and emits no browser download. Row-level Download buttons do emit real .jpg downloads.",
+        "affected_selectors": ["[data-testid='doc-fullscreen-download']"]
+      },
+      {
+        "flow": "Pending Guruji Aadhaar/Certification preview and download",
+        "issue": "Both pending thumbnails open a loaded preview, but neither preview provides a Download control or the same full-screen View/Download flow available on approved profiles.",
+        "affected_selectors": ["[data-testid^='view-aadhaar-']", "[data-testid^='view-cert-']", "[data-testid='doc-preview-dialog']"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration7.xml"
+  ],
+  "action_items": [
+    "Make doc-fullscreen genuinely viewport-sized by removing the max-w-5xl constraint and applying near-full viewport width/height.",
+    "Use the working fetch-to-Blob download approach for doc-fullscreen-download (or a same-origin download endpoint) so cross-origin documents download rather than open in a tab.",
+    "Add Download controls and the same full-screen preview behavior to both pending Aadhaar and Certification dialogs.",
+    "Enforce PAN-field exclusion at the API serialization/projection layer, not only through the one-off MongoDB cleanup."
+  ],
+  "critical_code_review_comments": [
+    "doc-fullscreen-download points directly to a cross-origin Unsplash URL and also uses target='_blank'. Browsers ignore the download attribute for cross-origin URLs, so the current implementation predictably opens a tab; reuse DocRow's Blob download helper or proxy through the application origin.",
+    "NewRegistrationTab has a separate preview implementation with only an img, so pending records never received the new Download/full-screen functionality.",
+    "GET /gurujis, /gurujis/pending, and /gurujis/{id} only exclude MongoDB _id. They have no response model or explicit pan_* projection, so any legacy/imported row containing PAN fields would leak them despite the current database cleanup."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration7.xml",
+    "/app/test_reports/iteration_7.json"
+  ],
+  "success_rate": {
+    "backend": "100% (47/47)",
+    "frontend": "78% of requested document and regression checks; all non-preview regressions passed"
+  },
+  "seed_data_creation": "None. Aadhaar/Certification approvals, Activity/Profile Paid states, and blacklist status were toggled only for verification and restored. Final tested lifecycle returned the Guruji to approved status.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend contracts now assert no pan_number/pan_image/pan_approved in pending, approved list, and every full profile; PAN document POST returns 422; Aadhaar/Certification toggles round-trip and restore. UI verified exactly doc-aadhaar/doc-cert, both thumbnail and View controls, real row-level downloads, approval persistence, filter behavior, Paid/Wallet syncing, and blacklist/restore. Retest actual browser download events from doc-fullscreen-download and both pending previews after fixes.",
+  "rca_of_the_issue": "The approved preview uses max-w-5xl, which caps width near 1024px rather than filling the viewport. Its anchor references a cross-origin image with target=_blank; the cross-origin download attribute is not honored, so Chromium opens a tab. Pending previews are implemented independently in NewRegistrationTab and only render an image, so the new View/Download implementation never reached pending records. PAN is absent from current payloads because source seed and existing rows were cleaned, but endpoint projections do not independently enforce that contract."
+}

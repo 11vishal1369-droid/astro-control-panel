@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -11,7 +12,8 @@ import DateRangeFilter from "@/components/DateRangeFilter";
 import { resolveRangeParams } from "@/lib/filters";
 import {
   Star, Phone, IdentificationCard, Certificate, CheckCircle, ChatText,
-  VideoCamera, Wallet, Package, Sparkle, Prohibit, ArrowCounterClockwise, CreditCard,
+  VideoCamera, Wallet, Package, Sparkle, Prohibit, ArrowCounterClockwise,
+  Eye, DownloadSimple, X as XIcon,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -32,6 +34,7 @@ const TYPE_COLOR = {
 
 const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
   const [guruji, setGuruji] = useState(null);
+  const [preview, setPreview] = useState(null); // {url, title, filename}
 
   const load = async () => {
     try {
@@ -63,9 +66,9 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
   const toggleDoc = async (docType, current) => {
     try {
       await axios.post(`${API}/gurujis/${gurujiId}/documents/${docType}`, { approved: !current });
-      const field = { aadhaar: "aadhaar_approved", pan: "pan_approved", certification: "cert_approved" }[docType];
+      const field = { aadhaar: "aadhaar_approved", certification: "cert_approved" }[docType];
       setGuruji((g) => ({ ...g, [field]: !current }));
-      toast.success(`${docType.toUpperCase()} ${!current ? "approved" : "disapproved"}`);
+      toast.success(`${docType === "aadhaar" ? "Aadhaar" : "Certification"} ${!current ? "approved" : "disapproved"}`);
     } catch { toast.error("Update failed"); }
   };
 
@@ -176,27 +179,22 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
                   icon={IdentificationCard}
                   title="Aadhaar Card"
                   subtitle={guruji.aadhaar_number}
+                  filename={`aadhaar-${guruji.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
                   image={guruji.aadhaar_image}
                   approved={guruji.aadhaar_approved}
                   onToggle={() => toggleDoc("aadhaar", guruji.aadhaar_approved)}
+                  onView={() => setPreview({ url: guruji.aadhaar_image, title: `Aadhaar Card — ${guruji.aadhaar_number}`, filename: `aadhaar-${guruji.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
                   testId="doc-aadhaar"
-                />
-                <DocRow
-                  icon={CreditCard}
-                  title="PAN Card"
-                  subtitle={guruji.pan_number}
-                  image={guruji.pan_image}
-                  approved={guruji.pan_approved}
-                  onToggle={() => toggleDoc("pan", guruji.pan_approved)}
-                  testId="doc-pan"
                 />
                 <DocRow
                   icon={Certificate}
                   title="Guruji Certification"
                   subtitle="Verified credentials"
+                  filename={`certification-${guruji.name.replace(/\s+/g, "-").toLowerCase()}.jpg`}
                   image={guruji.cert_image}
                   approved={guruji.cert_approved}
                   onToggle={() => toggleDoc("certification", guruji.cert_approved)}
+                  onView={() => setPreview({ url: guruji.cert_image, title: `Certification — ${guruji.name}`, filename: `certification-${guruji.name.replace(/\s+/g, "-").toLowerCase()}.jpg` })}
                   testId="doc-cert"
                 />
               </TabsContent>
@@ -220,6 +218,42 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
           </>
         )}
       </SheetContent>
+
+      <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
+        <DialogContent
+          className="bg-card border-border max-w-5xl w-[95vw] p-0 overflow-hidden"
+          data-testid="doc-fullscreen"
+        >
+          <DialogHeader className="p-4 border-b border-border">
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Eye size={16} className="text-primary" weight="duotone" /> {preview?.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Full-resolution document view. Right-click the image or use Download to save.
+            </DialogDescription>
+          </DialogHeader>
+          {preview?.url ? (
+            <div className="relative bg-black">
+              <img
+                src={preview.url}
+                alt="document"
+                className="w-full max-h-[80vh] object-contain bg-[#0b0b0d]"
+                data-testid="doc-fullscreen-img"
+              />
+              <a
+                href={preview.url}
+                download={preview.filename || "document.jpg"}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="doc-fullscreen-download"
+                className="absolute top-3 right-3 inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-xs uppercase tracking-widest hover:bg-primary/90 transition-colors"
+              >
+                <DownloadSimple size={13} weight="bold" /> Download
+              </a>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 };
@@ -247,28 +281,77 @@ const RateCard = ({ guruji }) => (
   </div>
 );
 
-const DocRow = ({ icon: Icon, title, subtitle, image, approved, onToggle, testId }) => (
-  <div className="rounded-md border border-border bg-secondary/40 p-4 flex items-center gap-4" data-testid={testId}>
-    <img src={image} alt={title} className="h-14 w-20 rounded object-cover border border-border" />
-    <div className="flex-1 min-w-0">
-      <div className="text-sm font-medium flex items-center gap-2"><Icon size={14} className="text-primary" /> {title}</div>
-      <div className="text-xs text-muted-foreground truncate tabular-nums">{subtitle}</div>
+const DocRow = ({ icon: Icon, title, subtitle, image, filename, approved, onToggle, onView, testId }) => {
+  const download = async (e) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(image, { mode: "cors" });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename || "document.jpg";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Download started");
+    } catch {
+      // fallback — open in new tab
+      window.open(image, "_blank");
+      toast.info("Opened in new tab");
+    }
+  };
+
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-4 flex items-center gap-4" data-testid={testId}>
+      <button
+        onClick={onView}
+        className="h-14 w-20 rounded overflow-hidden border border-border group relative"
+        data-testid={`${testId}-thumb`}
+        aria-label={`View ${title}`}
+      >
+        <img src={image} alt={title} className="h-full w-full object-cover" />
+        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+          <Eye size={16} className="text-white" weight="bold" />
+        </div>
+      </button>
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium flex items-center gap-2"><Icon size={14} className="text-primary" /> {title}</div>
+        <div className="text-xs text-muted-foreground truncate tabular-nums">{subtitle}</div>
+        <div className="mt-2 flex items-center gap-1.5">
+          <button
+            onClick={onView}
+            data-testid={`${testId}-view`}
+            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-2 py-1 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+          >
+            <Eye size={11} /> View
+          </button>
+          <button
+            onClick={download}
+            data-testid={`${testId}-download`}
+            className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-2 py-1 rounded border border-border hover:border-primary hover:text-primary text-muted-foreground transition-colors"
+          >
+            <DownloadSimple size={11} /> Download
+          </button>
+        </div>
+      </div>
+      <button
+        onClick={onToggle}
+        data-testid={`${testId}-toggle`}
+        className={[
+          "inline-flex items-center gap-2 text-[10px] uppercase tracking-widest px-3 py-1.5 rounded border transition-colors",
+          approved
+            ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20"
+            : "text-muted-foreground border-border hover:border-primary hover:text-primary",
+        ].join(" ")}
+      >
+        <CheckCircle size={12} weight={approved ? "fill" : "regular"} />
+        {approved ? "Approved" : "Approve"}
+      </button>
     </div>
-    <button
-      onClick={onToggle}
-      data-testid={`${testId}-toggle`}
-      className={[
-        "inline-flex items-center gap-2 text-[10px] uppercase tracking-widest px-3 py-1.5 rounded border transition-colors",
-        approved
-          ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20"
-          : "text-muted-foreground border-border hover:border-primary hover:text-primary",
-      ].join(" ")}
-    >
-      <CheckCircle size={12} weight={approved ? "fill" : "regular"} />
-      {approved ? "Approved" : "Approve"}
-    </button>
-  </div>
-);
+  );
+};
 
 const RatingsPanel = ({ gurujiId, avg, count }) => {
   const [rows, setRows] = useState([]);

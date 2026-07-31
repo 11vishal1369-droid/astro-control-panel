@@ -64,7 +64,6 @@ UNSPLASH = {
     "female3": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "female4": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "aadhaar": "https://images.unsplash.com/photo-1554224155-6726b3ff858f?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
-    "pan":     "https://placehold.co/600x380/141416/FF6B00?text=PAN+CARD&font=source-sans-pro",
     "cert":    "https://images.unsplash.com/photo-1606326608606-aa0b62935f2b?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
     "product1":"https://images.unsplash.com/photo-1518709268805-4e9042af9f23?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
     "product2":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
@@ -148,11 +147,6 @@ def _rand_aadhaar(rng: random.Random) -> str:
     return f"{rng.randint(1000,9999)} {rng.randint(1000,9999)} {rng.randint(1000,9999)}"
 
 
-def _rand_pan(rng: random.Random) -> str:
-    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    return "".join(rng.choice(letters) for _ in range(5)) + f"{rng.randint(1000,9999)}" + rng.choice(letters)
-
-
 async def _seed_gurujis():
     """Idempotent seed. Only inserts if collections empty."""
     if await db.gurujis.count_documents({}) > 0:
@@ -174,9 +168,6 @@ async def _seed_gurujis():
             "aadhaar_number": _rand_aadhaar(rng),
             "aadhaar_image": UNSPLASH["aadhaar"],
             "aadhaar_approved": False,
-            "pan_number": _rand_pan(rng),
-            "pan_image": UNSPLASH["pan"],
-            "pan_approved": False,
             "cert_image": UNSPLASH["cert"],
             "cert_approved": False,
             "rate_chat": rng.randint(12, 22),
@@ -201,9 +192,6 @@ async def _seed_gurujis():
             "aadhaar_number": _rand_aadhaar(rng),
             "aadhaar_image": UNSPLASH["aadhaar"],
             "aadhaar_approved": True,
-            "pan_number": _rand_pan(rng),
-            "pan_image": UNSPLASH["pan"],
-            "pan_approved": True,
             "cert_image": UNSPLASH["cert"],
             "cert_approved": True,
             "rate_chat": g["rate_chat"],
@@ -502,8 +490,8 @@ class DocToggle(BaseModel):
 
 
 @api_router.post("/gurujis/{guruji_id}/documents/{doc_type}")
-async def toggle_document(guruji_id: str, doc_type: Literal["aadhaar", "pan", "certification"], body: DocToggle):
-    field_map = {"aadhaar": "aadhaar_approved", "pan": "pan_approved", "certification": "cert_approved"}
+async def toggle_document(guruji_id: str, doc_type: Literal["aadhaar", "certification"], body: DocToggle):
+    field_map = {"aadhaar": "aadhaar_approved", "certification": "cert_approved"}
     res = await db.gurujis.update_one({"id": guruji_id}, {"$set": {field_map[doc_type]: body.approved}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Guruji not found")
