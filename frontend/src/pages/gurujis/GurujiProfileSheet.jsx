@@ -527,10 +527,31 @@ const WalletPanel = ({ guruji }) => (
         </div>
       </div>
     </div>
+
+    {guruji.bank_account ? (
+      <div className="rounded-lg border border-border bg-card p-5" data-testid="wallet-bank-card">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground mb-3">Bank Details (uploaded during registration)</div>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <BankRow k="Bank" v={guruji.bank_name} />
+          <BankRow k="Account Holder" v={guruji.bank_holder} />
+          <BankRow k="Account No." v={guruji.bank_account} mono />
+          <BankRow k="IFSC" v={guruji.bank_ifsc} mono />
+          <BankRow k="UPI ID" v={guruji.upi_id} mono />
+        </div>
+      </div>
+    ) : null}
+
     <div className="text-xs text-muted-foreground p-3 rounded-md border border-border bg-secondary/40">
       Toggling paid/unpaid in the History tab or the Activity screen instantly updates these numbers and mirrors
       into the Guruji app wallet.
     </div>
+  </div>
+);
+
+const BankRow = ({ k, v, mono }) => (
+  <div>
+    <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{k}</div>
+    <div className={["text-sm mt-0.5", mono ? "font-mono" : ""].join(" ")}>{v || <span className="text-muted-foreground italic">—</span>}</div>
   </div>
 );
 

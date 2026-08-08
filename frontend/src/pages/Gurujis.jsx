@@ -3,6 +3,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import NewRegistrationTab from "@/pages/gurujis/NewRegistrationTab";
 import ActivityTab from "@/pages/gurujis/ActivityTab";
 import BlacklistedTab from "@/pages/gurujis/BlacklistedTab";
+import AllGurujisTab from "@/pages/gurujis/AllGurujisTab";
 import GurujiProfileSheet from "@/pages/gurujis/GurujiProfileSheet";
 
 const Gurujis = () => {
@@ -40,6 +41,13 @@ const Gurujis = () => {
             Activity / Consultations
           </TabsTrigger>
           <TabsTrigger
+            value="all"
+            data-testid="tab-all-gurujis"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8"
+          >
+            All Gurujis
+          </TabsTrigger>
+          <TabsTrigger
             value="blacklisted"
             data-testid="tab-blacklisted"
             className="data-[state=active]:bg-rose-500 data-[state=active]:text-white text-sm px-3 sm:px-4 h-8"
@@ -54,6 +62,10 @@ const Gurujis = () => {
 
         <TabsContent value="activity" className="mt-6">
           <ActivityTab key={`act-${refreshKey}`} onOpenProfile={(id) => setOpenGurujiId(id)} />
+        </TabsContent>
+
+        <TabsContent value="all" className="mt-6">
+          <AllGurujisTab onOpenProfile={(id) => setOpenGurujiId(id)} />
         </TabsContent>
 
         <TabsContent value="blacklisted" className="mt-6">

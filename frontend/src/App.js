@@ -4,6 +4,10 @@ import AdminLayout from "@/layouts/AdminLayout";
 import Dashboard from "@/pages/Dashboard";
 import Placeholder from "@/pages/Placeholder";
 import Gurujis from "@/pages/Gurujis";
+import Users from "@/pages/Users";
+import Schedule from "@/pages/Schedule";
+import Payments from "@/pages/Payments";
+import Content from "@/pages/Content";
 import { Toaster } from "@/components/ui/sonner";
 import { SECTIONS } from "@/lib/sections";
 
@@ -16,7 +20,11 @@ function App() {
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/gurujis" element={<Gurujis />} />
-            {SECTIONS.filter((s) => s.slug !== "dashboard" && s.slug !== "gurujis").map((s) => (
+            <Route path="/users" element={<Users />} />
+            <Route path="/schedule" element={<Schedule />} />
+            <Route path="/payments" element={<Payments />} />
+            <Route path="/content" element={<Content />} />
+            {SECTIONS.filter((s) => !["dashboard","gurujis","users","schedule","payments","content"].includes(s.slug)).map((s) => (
               <Route
                 key={s.slug}
                 path={`/${s.slug}`}

@@ -671,7 +671,710 @@ async def set_paid(consult_id: str, body: PaidToggle):
     return {"ok": True, "paid": body.paid}
 
 
+# ============================================================================
+# EXTENDED DOMAIN: Users, Kundlis, Schedules, Payments, Payouts, Content, Bank
+# ============================================================================
+
+USER_SEED = [
+    ("Aarav Sharma",     "+91 98765 41201", "aarav.sharma@example.com",   "user1"),
+    ("Priya Patel",      "+91 90876 33211", "priya.patel@example.com",    "user2"),
+    ("Rohan Verma",      "+91 91234 78654", "rohan.verma@example.com",    "user3"),
+    ("Ishita Rao",       "+91 87654 33221", "ishita.rao@example.com",     "user4"),
+    ("Kabir Singh",      "+91 99887 11205", "kabir.singh@example.com",    "user1"),
+    ("Ananya Nair",      "+91 88776 55234", "ananya.nair@example.com",    "user2"),
+    ("Vihaan Gupta",     "+91 90000 78122", "vihaan.gupta@example.com",   "user3"),
+    ("Sara Fernandes",   "+91 91876 22011", "sara.fernandes@example.com", "user4"),
+    ("Nikhil Menon",     "+91 98999 12234", "nikhil.menon@example.com",   "user1"),
+    ("Meera Chatterjee", "+91 97776 22001", "meera.c@example.com",        "user2"),
+    ("Aditya Kulkarni",  "+91 90987 65432", "aditya.k@example.com",       "user3"),
+    ("Riya Deshmukh",    "+91 98700 55887", "riya.d@example.com",         "user4"),
+    ("Karan Malhotra",   "+91 89901 11223", "karan.m@example.com",        "user1"),
+    ("Diya Kapoor",      "+91 90112 33445", "diya.kapoor@example.com",    "user2"),
+    ("Arjun Reddy",      "+91 98123 45678", "arjun.reddy@example.com",    "user3"),
+]
+
+BIRTH_CITIES = ["Mumbai","Delhi","Bengaluru","Pune","Kolkata","Chennai","Hyderabad","Ahmedabad","Jaipur","Lucknow"]
+BANK_NAMES = ["HDFC Bank","ICICI Bank","State Bank of India","Axis Bank","Kotak Mahindra"]
+
+BANNER_SEED_USER = [
+    {"title": "Live Consultations 24/7", "subtitle": "Speak to a Guruji instantly", "image": "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1200", "cta": "Talk Now", "link": "app://consult"},
+    {"title": "Free Kundli Match",       "subtitle": "Check compatibility today", "image": "https://images.unsplash.com/photo-1608889825205-eebdb9fc5806?w=1200", "cta": "Match Now", "link": "app://kundli/matching"},
+    {"title": "Rudraksha Sale — 30% off","subtitle": "Authentic 108-bead malas",   "image": "https://images.unsplash.com/photo-1620065692460-f16a7ac9f8f1?w=1200", "cta": "Shop", "link": "app://shop"},
+]
+BANNER_SEED_GURUJI = [
+    {"title": "Payout Runs Every Friday", "subtitle": "See your wallet for details", "image": "https://images.unsplash.com/photo-1553729459-efe14ef6055d?w=1200", "cta": "View Wallet", "link": "gapp://wallet"},
+    {"title": "Onboarding Best Practices","subtitle": "Improve your rating fast", "image": "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=1200", "cta": "Read Guide", "link": "gapp://help"},
+]
+
+LANGUAGE_SEED = [
+    {"code": "en", "name": "English", "native_name": "English",  "enabled": True},
+    {"code": "hi", "name": "Hindi",   "native_name": "हिन्दी",    "enabled": True},
+    {"code": "mr", "name": "Marathi", "native_name": "मराठी",    "enabled": False},
+]
+TRANSLATION_SEED_KEYS = [
+    ("home.title", {"en": "Home", "hi": "होम", "mr": "मुख्यपृष्ठ"}),
+    ("home.consult_now", {"en": "Consult Now", "hi": "अभी परामर्श लें", "mr": "आता सल्ला घ्या"}),
+    ("kundli.title", {"en": "Kundli", "hi": "कुंडली", "mr": "कुंडली"}),
+    ("kundli.matching", {"en": "Kundli Matching", "hi": "कुंडली मिलान", "mr": "कुंडली जुळणी"}),
+    ("wallet.balance", {"en": "Wallet Balance", "hi": "वॉलेट बैलेंस", "mr": "वॉलेट शिल्लक"}),
+]
+
+
+async def _seed_extras():
+    now = datetime.now(timezone.utc)
+    rng = random.Random(4242)
+
+    # Users
+    if await db.users.count_documents({}) == 0:
+        for i, (name, phone, email, av) in enumerate(USER_SEED):
+            reg = now - timedelta(days=rng.randint(5, 400))
+            wallet_balance = rng.randint(50, 5000)
+            await db.users.insert_one({
+                "id": str(uuid.uuid4()),
+                "name": name,
+                "phone": phone,
+                "email": email,
+                "photo": UNSPLASH[av],
+                "registered_at": reg.isoformat(),
+                "wallet_balance": wallet_balance,
+            })
+
+    users = await db.users.find({}, {"_id": 0}).to_list(1000)
+
+    # Bank details on approved gurujis
+    async for g in db.gurujis.find({"status": "approved", "bank_account": {"$exists": False}}):
+        await db.gurujis.update_one({"id": g["id"]}, {"$set": {
+            "bank_account": f"XXXX{rng.randint(1000,9999)}{rng.randint(1000,9999)}",
+            "bank_ifsc": f"{rng.choice(['HDFC','ICIC','SBIN','UTIB','KKBK'])}0{rng.randint(100000,999999)}",
+            "bank_holder": g["name"],
+            "bank_name": rng.choice(BANK_NAMES),
+            "upi_id": f"{g['name'].split()[-1].lower()}@paytm",
+        }})
+
+    gurujis = await db.gurujis.find({"status": "approved"}, {"_id": 0}).to_list(1000)
+
+    # Kundlis + Kundli payments
+    if await db.kundlis.count_documents({}) == 0 and users:
+        for _ in range(60):
+            u = rng.choice(users)
+            kind = rng.choices(["kundli", "matching"], weights=[6, 4])[0]
+            created = now - timedelta(days=rng.randint(0, 180), hours=rng.randint(0, 23))
+            amount = 149 if kind == "kundli" else 249
+            data = {
+                "id": str(uuid.uuid4()),
+                "user_id": u["id"],
+                "user_name": u["name"],
+                "user_phone": u["phone"],
+                "type": kind,
+                "created_at": created.isoformat(),
+                "amount": amount,
+                "pdf_url": None,  # generated client-side on demand
+            }
+            if kind == "kundli":
+                data.update({
+                    "person": {
+                        "name": u["name"],
+                        "dob": (now - timedelta(days=rng.randint(6000, 15000))).date().isoformat(),
+                        "birth_time": f"{rng.randint(0,23):02d}:{rng.randint(0,59):02d}",
+                        "birth_city": rng.choice(BIRTH_CITIES),
+                    }
+                })
+            else:
+                data.update({
+                    "male": {
+                        "name": f"{u['name'].split()[0]} (Groom)",
+                        "dob": (now - timedelta(days=rng.randint(8000, 14000))).date().isoformat(),
+                        "birth_time": f"{rng.randint(0,23):02d}:{rng.randint(0,59):02d}",
+                        "birth_city": rng.choice(BIRTH_CITIES),
+                    },
+                    "female": {
+                        "name": f"{u['name'].split()[0]} (Bride)",
+                        "dob": (now - timedelta(days=rng.randint(7500, 13000))).date().isoformat(),
+                        "birth_time": f"{rng.randint(0,23):02d}:{rng.randint(0,59):02d}",
+                        "birth_city": rng.choice(BIRTH_CITIES),
+                    },
+                })
+            await db.kundlis.insert_one(data)
+            await db.kundli_payments.insert_one({
+                "id": str(uuid.uuid4()),
+                "payment_id": f"KP-{rng.randint(100000,999999)}",
+                "user_id": u["id"],
+                "user_name": u["name"],
+                "user_phone": u["phone"],
+                "kundli_id": data["id"],
+                "kundli_type": kind,
+                "amount": amount,
+                "payment_status": rng.choices(["success", "failed", "refunded"], weights=[92, 5, 3])[0],
+                "transaction_id": f"TXN{rng.randint(10**11, 10**12-1)}",
+                "created_at": created.isoformat(),
+            })
+
+    # Attach user_id to existing consultations (link by user_name)
+    async for c in db.consultations.find({"user_id": {"$exists": False}}):
+        matched = next((u for u in users if u["name"] == c.get("user_name")), None)
+        if matched:
+            await db.consultations.update_one({"id": c["id"]}, {"$set": {"user_id": matched["id"], "user_phone": matched["phone"]}})
+
+    # Schedules (future + recent)
+    if await db.schedules.count_documents({}) == 0 and users and gurujis:
+        for i in range(40):
+            u = rng.choice(users); g = rng.choice(gurujis)
+            future = rng.random() < 0.55
+            when = now + timedelta(days=rng.randint(1, 30), hours=rng.randint(0, 23)) if future else now - timedelta(days=rng.randint(0, 25), hours=rng.randint(0, 23))
+            ctype = rng.choices(["chat", "call", "video"], weights=[5, 4, 3])[0]
+            duration = rng.randint(15, 60)
+            fee = duration * g[f"rate_{ctype}"]
+            status = "Scheduled" if future else rng.choices(["Completed", "Cancelled"], weights=[7, 3])[0]
+            await db.schedules.insert_one({
+                "id": str(uuid.uuid4()),
+                "schedule_id": f"SC-{rng.randint(100000,999999)}",
+                "user_id": u["id"], "user_name": u["name"], "user_phone": u["phone"], "user_photo": u["photo"],
+                "guruji_id": g["id"], "guruji_name": g["name"], "guruji_phone": g["phone"], "guruji_photo": g["photo"],
+                "type": ctype,
+                "scheduled_at": when.isoformat(),
+                "duration_min": duration,
+                "fee": fee,
+                "payment_status": rng.choice(["Paid", "Pending"]),
+                "status": status,
+                "notes": rng.choice(["", "Follow-up session", "First-time consult", "", "Career query"]),
+            })
+
+    # Attach payout metadata to consultations (all consultations already have `paid` bool)
+    async for c in db.consultations.find({"payout_id": {"$exists": False}}):
+        g_match = next((g for g in gurujis if g["id"] == c["guruji_id"]), None)
+        await db.consultations.update_one({"id": c["id"]}, {"$set": {
+            "payout_id": f"PO-{c.get('consult_id','')[3:] if c.get('consult_id') else uuid.uuid4().hex[:6]}",
+            "guruji_phone_snapshot": g_match["phone"] if g_match else "",
+        }})
+
+    # App config
+    if await db.app_config.count_documents({}) == 0:
+        await db.app_config.insert_one({"id": "commission", "commission_pct": 30, "updated_at": now.isoformat()})
+
+    # Banners
+    if await db.banners.count_documents({}) == 0:
+        for i, b in enumerate(BANNER_SEED_USER):
+            await db.banners.insert_one({"id": str(uuid.uuid4()), "app": "user", "order": i, "enabled": True, "created_at": now.isoformat(), **b})
+        for i, b in enumerate(BANNER_SEED_GURUJI):
+            await db.banners.insert_one({"id": str(uuid.uuid4()), "app": "guruji", "order": i, "enabled": True, "created_at": now.isoformat(), **b})
+
+    # Languages + Translations
+    if await db.languages.count_documents({}) == 0:
+        for l in LANGUAGE_SEED:
+            await db.languages.insert_one({"id": str(uuid.uuid4()), **l})
+    if await db.translations.count_documents({}) == 0:
+        for k, vals in TRANSLATION_SEED_KEYS:
+            await db.translations.insert_one({"id": str(uuid.uuid4()), "key": k, "values": vals, "updated_at": now.isoformat()})
+
+    # Notification history seed
+    if await db.notifications.count_documents({}) == 0:
+        for i, (aud, title, msg) in enumerate([
+            ("users",   "Welcome to AstroTalk", "Get your first consultation at 20% off."),
+            ("users",   "New Feature: Video Calls", "Face-to-face consultations are now live."),
+            ("gurujis", "Payout schedule updated", "Weekly payouts move to Fridays."),
+            ("gurujis", "Rating boost tips",       "5 tips to grow your rating this month."),
+        ]):
+            sent = now - timedelta(days=(4 - i), hours=rng.randint(1, 20))
+            recipients = await db.users.count_documents({}) if aud == "users" else await db.gurujis.count_documents({"status": "approved"})
+            await db.notifications.insert_one({
+                "id": str(uuid.uuid4()),
+                "notification_id": f"NT-{rng.randint(100000,999999)}",
+                "audience": aud, "title": title, "message": msg,
+                "image": None, "link": None,
+                "recipients": recipients, "delivery_status": "Sent",
+                "sent_by": "Aditya Rao",
+                "sent_at": sent.isoformat(),
+            })
+
+    # Orders — link to user_id (already have orders per guruji; add per-user)
+    if await db.user_orders.count_documents({}) == 0 and users:
+        products = [
+            ("Rudraksha Mala 108 Beads", "product1", 1499),
+            ("Panchmukhi Yantra (Copper)","product2", 2299),
+            ("Sphatik Shiv Lingam",       "product3", 3499),
+            ("Vedic Astrology Book Set",  "product4", 899),
+        ]
+        order_seq = 20000
+        for u in users:
+            for _ in range(rng.randint(1, 4)):
+                p = rng.choice(products)
+                ordered = now - timedelta(days=rng.randint(1, 120))
+                order_seq += 1
+                await db.user_orders.insert_one({
+                    "id": str(uuid.uuid4()),
+                    "order_id": f"ORD-{order_seq}",
+                    "user_id": u["id"], "user_name": u["name"],
+                    "product_name": p[0], "product_image": UNSPLASH[p[1]], "amount": p[2],
+                    "payment_mode": rng.choice(["PAID", "COD"]),
+                    "status": rng.choices(["Delivered", "Shipped", "Processing"], weights=[6, 2, 2])[0],
+                    "address": rng.choice(CITIES),
+                    "ordered_at": ordered.isoformat(),
+                })
+
+
+@app.on_event("startup")
+async def on_startup_extras():
+    await _seed_extras()
+
+
+# ==================== USERS ====================
+@api_router.get("/users")
+async def list_users(search: Optional[str] = Query(None),
+                     start_date: Optional[str] = Query(None),
+                     end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if search:
+        q["$or"] = [{"name": {"$regex": search, "$options": "i"}},
+                    {"phone": {"$regex": search}}]
+    q.update(_date_query("registered_at", s, e))
+    rows = await db.users.find(q, {"_id": 0}).sort("registered_at", -1).to_list(1000)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.get("/users/{user_id}")
+async def get_user(user_id: str):
+    u = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    return u
+
+
+@api_router.get("/users/{user_id}/kundlis")
+async def user_kundlis(user_id: str, kundli_type: str = Query("all"),
+                        start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {"user_id": user_id}
+    if kundli_type in ("kundli", "matching"):
+        q["type"] = kundli_type
+    q.update(_date_query("created_at", s, e))
+    rows = await db.kundlis.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.get("/users/{user_id}/consultations")
+async def user_consultations(user_id: str, type: CONSULT_FILTER = "all",
+                              start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {"user_id": user_id}
+    if type != "all":
+        q["type"] = type
+    q.update(_date_query("started_at", s, e))
+    rows = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(500)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.get("/users/{user_id}/orders")
+async def user_orders(user_id: str, start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {"user_id": user_id}
+    q.update(_date_query("ordered_at", s, e))
+    rows = await db.user_orders.find(q, {"_id": 0}).sort("ordered_at", -1).to_list(500)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.get("/users/{user_id}/wallet")
+async def user_wallet(user_id: str, start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None),
+                       type: CONSULT_FILTER = "all"):
+    u = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    s, e = _validate_range(start_date, end_date)
+    tx = []
+    # kundli deductions
+    q_k = {"user_id": user_id}
+    q_k.update(_date_query("created_at", s, e))
+    async for k in db.kundlis.find(q_k, {"_id": 0}):
+        tx.append({
+            "id": k["id"], "at": k["created_at"], "amount": k["amount"],
+            "reason": "Kundli Matching" if k["type"] == "matching" else "Kundli",
+            "category": "kundli",
+        })
+    # consultation deductions
+    q_c = {"user_id": user_id}
+    if type != "all":
+        q_c["type"] = type
+    q_c.update(_date_query("started_at", s, e))
+    async for c in db.consultations.find(q_c, {"_id": 0}):
+        tx.append({
+            "id": c["id"], "at": c["started_at"], "amount": c["amount"],
+            "reason": f"{c['type'].title()} with {c['guruji_name']}",
+            "category": c["type"],
+        })
+    tx.sort(key=lambda x: x["at"], reverse=True)
+    return {"balance": u.get("wallet_balance", 0),
+            "total_spent": sum(t["amount"] for t in tx),
+            "items": tx, "total": len(tx)}
+
+
+# ==================== KUNDLIS (LIST) ====================
+@api_router.get("/kundlis")
+async def list_kundlis(search: Optional[str] = Query(None),
+                        kundli_type: str = Query("all"),
+                        start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if kundli_type in ("kundli", "matching"):
+        q["type"] = kundli_type
+    if search:
+        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
+                    {"user_phone": {"$regex": search}}]
+    q.update(_date_query("created_at", s, e))
+    rows = await db.kundlis.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.get("/kundlis/{kundli_id}")
+async def get_kundli(kundli_id: str):
+    k = await db.kundlis.find_one({"id": kundli_id}, {"_id": 0})
+    if not k:
+        raise HTTPException(status_code=404, detail="Kundli not found")
+    return k
+
+
+# ==================== SCHEDULES ====================
+@api_router.get("/schedules")
+async def list_schedules(search: Optional[str] = Query(None),
+                          type: CONSULT_FILTER = "all",
+                          status: Optional[str] = Query("all"),
+                          start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None),
+                          sort_by: str = Query("date_desc"),
+                          page: int = Query(1, ge=1),
+                          page_size: int = Query(25, ge=5, le=200)):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if type != "all":
+        q["type"] = type
+    if status and status != "all":
+        q["status"] = status
+    if search:
+        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
+                    {"guruji_name": {"$regex": search, "$options": "i"}}]
+    q.update(_date_query("scheduled_at", s, e))
+    sort_map = {"date_desc": ("scheduled_at", -1), "date_asc": ("scheduled_at", 1),
+                "user":     ("user_name", 1), "guruji":   ("guruji_name", 1)}
+    field, direction = sort_map.get(sort_by, ("scheduled_at", -1))
+    total = await db.schedules.count_documents(q)
+    rows = await db.schedules.find(q, {"_id": 0}).sort(field, direction).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+# ==================== PAYMENTS ====================
+@api_router.get("/payments/kundlis")
+async def kundli_payments(search: Optional[str] = Query(None),
+                           kundli_type: str = Query("all"),
+                           start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if kundli_type in ("kundli", "matching"):
+        q["kundli_type"] = kundli_type
+    if search:
+        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
+                    {"user_phone": {"$regex": search}},
+                    {"payment_id": {"$regex": search, "$options": "i"}}]
+    q.update(_date_query("created_at", s, e))
+    rows = await db.kundli_payments.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    totals = {"total": len(rows), "amount": sum(r["amount"] for r in rows if r["payment_status"] == "success")}
+    return {"items": rows, "totals": totals}
+
+
+@api_router.get("/payments/consultations")
+async def consultation_payments(search: Optional[str] = Query(None),
+                                 type: CONSULT_FILTER = "all",
+                                 start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    cfg = await db.app_config.find_one({"id": "commission"}, {"_id": 0}) or {"commission_pct": 30}
+    commission_pct = cfg["commission_pct"]
+    q = {}
+    if type != "all":
+        q["type"] = type
+    if search:
+        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
+                    {"user_phone": {"$regex": search}},
+                    {"guruji_name": {"$regex": search, "$options": "i"}},
+                    {"consult_id": {"$regex": search, "$options": "i"}}]
+    q.update(_date_query("started_at", s, e))
+    rows_raw = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)
+    rows = []
+    for r in rows_raw:
+        platform_commission = int(r["amount"] * commission_pct / 100)
+        guruji_amount = r["amount"] - platform_commission
+        rows.append({**r,
+                     "platform_commission": platform_commission,
+                     "guruji_amount": guruji_amount,
+                     "payment_status": "success"})
+    return {"items": rows,
+            "totals": {"total": len(rows),
+                       "amount_paid": sum(r["amount"] for r in rows),
+                       "guruji_amount": sum(r["guruji_amount"] for r in rows),
+                       "platform_commission": sum(r["platform_commission"] for r in rows)},
+            "commission_pct": commission_pct}
+
+
+# ==================== PAYOUTS ====================
+@api_router.get("/payouts")
+async def list_payouts(search: Optional[str] = Query(None),
+                        payout_status: str = Query("all"),
+                        guruji_id: Optional[str] = Query(None),
+                        start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
+    s, e = _validate_range(start_date, end_date)
+    cfg = await db.app_config.find_one({"id": "commission"}, {"_id": 0}) or {"commission_pct": 30}
+    commission_pct = cfg["commission_pct"]
+    approved_ids = [g["id"] async for g in db.gurujis.find({"status": "approved"}, {"id": 1, "_id": 0})]
+    q = {"guruji_id": {"$in": approved_ids}}
+    if guruji_id:
+        q["guruji_id"] = guruji_id
+    if payout_status == "paid":
+        q["paid"] = True
+    elif payout_status == "unpaid":
+        q["paid"] = False
+    if search:
+        q["$or"] = [{"guruji_name": {"$regex": search, "$options": "i"}},
+                    {"user_name": {"$regex": search, "$options": "i"}},
+                    {"payout_id": {"$regex": search, "$options": "i"}},
+                    {"guruji_phone_snapshot": {"$regex": search}}]
+    q.update(_date_query("started_at", s, e))
+    rows_raw = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)
+    rows = []
+    for r in rows_raw:
+        platform_commission = int(r["amount"] * commission_pct / 100)
+        guruji_amount = r["amount"] - platform_commission
+        rows.append({
+            "id": r["id"],
+            "payout_id": r.get("payout_id"),
+            "consult_id": r.get("consult_id"),
+            "guruji_id": r["guruji_id"],
+            "guruji_name": r["guruji_name"],
+            "guruji_phone": r.get("guruji_phone_snapshot", ""),
+            "user_name": r.get("user_name"),
+            "type": r["type"],
+            "duration_min": r["duration_min"],
+            "amount": r["amount"],
+            "guruji_amount": guruji_amount,
+            "platform_commission": platform_commission,
+            "started_at": r["started_at"],
+            "payout_status": "Paid" if r.get("paid") else "Unpaid",
+            "payout_paid_at": r.get("payout_paid_at"),
+            "marked_paid_by": r.get("marked_paid_by"),
+            "payout_reference": r.get("payout_reference"),
+        })
+    totals = {"total": len(rows),
+              "paid":   sum(r["guruji_amount"] for r in rows if r["payout_status"] == "Paid"),
+              "unpaid": sum(r["guruji_amount"] for r in rows if r["payout_status"] == "Unpaid")}
+    return {"items": rows, "totals": totals, "commission_pct": commission_pct}
+
+
+class MarkPaidBody(BaseModel):
+    paid: bool
+    admin_name: Optional[str] = "Aditya Rao"
+    reference: Optional[str] = None
+
+
+@api_router.post("/payouts/{consult_id}/mark-paid")
+async def mark_payout_paid(consult_id: str, body: MarkPaidBody):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    update = {"paid": body.paid}
+    if body.paid:
+        update.update({"payout_paid_at": now_iso, "marked_paid_by": body.admin_name,
+                       "payout_reference": body.reference or f"UPI-{uuid.uuid4().hex[:10].upper()}"})
+    else:
+        update.update({"payout_paid_at": None, "marked_paid_by": None, "payout_reference": None})
+    res = await db.consultations.update_one({"id": consult_id}, {"$set": update})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Consultation not found")
+    # Audit trail
+    await db.audit_log.insert_one({
+        "id": str(uuid.uuid4()),
+        "at": now_iso,
+        "actor": body.admin_name,
+        "action": "PAYOUT_MARKED_PAID" if body.paid else "PAYOUT_UNMARKED",
+        "entity": "consultation",
+        "entity_id": consult_id,
+    })
+    return {"ok": True, "paid": body.paid, "payout_paid_at": update.get("payout_paid_at"), "reference": update.get("payout_reference")}
+
+
+# ==================== CONFIG ====================
+class CommissionUpdate(BaseModel):
+    commission_pct: int
+
+
+@api_router.get("/config/commission")
+async def get_commission():
+    cfg = await db.app_config.find_one({"id": "commission"}, {"_id": 0})
+    if not cfg:
+        return {"commission_pct": 30}
+    return cfg
+
+
+@api_router.patch("/config/commission")
+async def update_commission(body: CommissionUpdate):
+    if body.commission_pct < 0 or body.commission_pct > 90:
+        raise HTTPException(status_code=422, detail="commission_pct must be between 0 and 90")
+    await db.app_config.update_one({"id": "commission"},
+                                    {"$set": {"commission_pct": body.commission_pct,
+                                              "updated_at": datetime.now(timezone.utc).isoformat()}},
+                                    upsert=True)
+    return {"ok": True, "commission_pct": body.commission_pct}
+
+
+# ==================== BANNERS ====================
+class BannerBody(BaseModel):
+    title: str
+    subtitle: Optional[str] = ""
+    image: str
+    cta: Optional[str] = ""
+    link: Optional[str] = ""
+    enabled: bool = True
+
+
+@api_router.get("/content/banners")
+async def list_banners(app: Literal["user", "guruji"] = Query(...)):
+    rows = await db.banners.find({"app": app}, {"_id": 0}).sort("order", 1).to_list(200)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.post("/content/banners")
+async def create_banner(app: Literal["user", "guruji"], body: BannerBody):
+    count = await db.banners.count_documents({"app": app})
+    doc = {"id": str(uuid.uuid4()), "app": app, "order": count,
+           "created_at": datetime.now(timezone.utc).isoformat(), **body.model_dump()}
+    await db.banners.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+class BannerPatch(BaseModel):
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    image: Optional[str] = None
+    cta: Optional[str] = None
+    link: Optional[str] = None
+    enabled: Optional[bool] = None
+    order: Optional[int] = None
+
+
+@api_router.patch("/content/banners/{banner_id}")
+async def update_banner(banner_id: str, body: BannerPatch):
+    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    res = await db.banners.update_one({"id": banner_id}, {"$set": upd})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Banner not found")
+    return {"ok": True}
+
+
+@api_router.delete("/content/banners/{banner_id}")
+async def delete_banner(banner_id: str):
+    res = await db.banners.delete_one({"id": banner_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Banner not found")
+    return {"ok": True}
+
+
+# ==================== NOTIFICATIONS ====================
+@api_router.get("/content/notifications")
+async def list_notifications(audience: Optional[str] = Query(None)):
+    q = {}
+    if audience in ("users", "gurujis"):
+        q["audience"] = audience
+    rows = await db.notifications.find(q, {"_id": 0}).sort("sent_at", -1).to_list(500)
+    return {"items": rows, "total": len(rows)}
+
+
+class NotificationSend(BaseModel):
+    audience: Literal["users", "gurujis"]
+    title: str
+    message: str
+    image: Optional[str] = None
+    link: Optional[str] = None
+    sent_by: Optional[str] = "Aditya Rao"
+
+
+@api_router.post("/content/notifications/send")
+async def send_notification(body: NotificationSend):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    recipients = (await db.users.count_documents({})) if body.audience == "users" else (await db.gurujis.count_documents({"status": "approved"}))
+    doc = {
+        "id": str(uuid.uuid4()),
+        "notification_id": f"NT-{uuid.uuid4().hex[:8].upper()}",
+        "audience": body.audience, "title": body.title, "message": body.message,
+        "image": body.image, "link": body.link,
+        "recipients": recipients, "delivery_status": "Sent",
+        "sent_by": body.sent_by, "sent_at": now_iso,
+    }
+    await db.notifications.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+# ==================== LANGUAGES ====================
+class LanguageBody(BaseModel):
+    code: str
+    name: str
+    native_name: str
+    enabled: bool = True
+
+
+@api_router.get("/content/languages")
+async def list_languages():
+    rows = await db.languages.find({}, {"_id": 0}).sort("code", 1).to_list(100)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.post("/content/languages")
+async def add_language(body: LanguageBody):
+    if await db.languages.find_one({"code": body.code}):
+        raise HTTPException(status_code=409, detail="Language code already exists")
+    doc = {"id": str(uuid.uuid4()), **body.model_dump()}
+    await db.languages.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+class LanguagePatch(BaseModel):
+    enabled: Optional[bool] = None
+    name: Optional[str] = None
+    native_name: Optional[str] = None
+
+
+@api_router.patch("/content/languages/{code}")
+async def update_language(code: str, body: LanguagePatch):
+    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    res = await db.languages.update_one({"code": code}, {"$set": upd})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Language not found")
+    return {"ok": True}
+
+
+@api_router.get("/content/translations")
+async def list_translations():
+    rows = await db.translations.find({}, {"_id": 0}).sort("key", 1).to_list(2000)
+    return {"items": rows, "total": len(rows)}
+
+
+class TranslationUpsert(BaseModel):
+    key: str
+    values: dict
+
+
+@api_router.post("/content/translations")
+async def upsert_translation(body: TranslationUpsert):
+    await db.translations.update_one(
+        {"key": body.key},
+        {"$set": {"values": body.values, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@api_router.delete("/content/translations/{key}")
+async def delete_translation(key: str):
+    await db.translations.delete_one({"key": key})
+    return {"ok": True}
+
+
 app.include_router(api_router)
+
 
 app.add_middleware(
     CORSMiddleware,

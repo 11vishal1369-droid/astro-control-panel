@@ -57,3 +57,11 @@ Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, T
 - Downloads unified through `/app/frontend/src/lib/download.js` (`downloadDocument(url, filename)`), which fetches → Blob → object URL so browser download events fire even for cross-origin images. Graceful fallback opens in new tab if fetch/CORS fails.
 - Fullscreen dialog is truly viewport-sized (`w-screen h-screen sm:w-[96vw] sm:h-[92vh]`) — measured 1843×994 at 1920×1080 (96% × 92%).
 - Verified iteration_9: all functional tests green (100% frontend browser download events captured for pending + approved paths). Prod build `yarn build` compiles clean with zero ESLint errors.
+
+## Iteration 10 (Users + Schedule + Payments + Content + All Gurujis + Bank — 2026-02)
+- **Users** page with 3 tabs (All Users, Kundli's, Activity & Consultation) + rich UserProfileSheet with 4 sub-tabs (Kundli, Activity, E-Commerce, Wallet). Client-side jsPDF for Kundli downloads (both types).
+- **Schedule** page with search, type/status/date/sort filters, pagination (10/25/50/100), View Details dialog, XLSX + CSV export via SheetJS.
+- **Payments & Payouts** page with 3 sub-tabs: Kundli Payments, Consultation Payments (with configurable commission % — GET/PATCH `/config/commission`), and Payable to Guruji (mark-paid + audit trail with revert-with-confirmation).
+- **Content & Language** page with 3 sub-tabs: Banners (User/Guruji, with reorder, toggle, delete, add), Notifications (User/Guruji separate, send + history), Languages (add/toggle) + Translations (add/edit/delete key/value pairs).
+- **All Gurujis** tab in Gurujis with search. Guruji Wallet now shows the bank details (bank name / holder / account / IFSC / UPI ID) uploaded during registration.
+- Backend now includes: audit_log for payout status changes; commission_pct configurable end-to-end; users + user_orders collections; schedules; banners with per-app scoping; notifications with `users`|`gurujis` audience isolation; languages + translations key-value system.
