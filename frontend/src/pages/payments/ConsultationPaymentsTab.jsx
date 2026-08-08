@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import ExportButtons from "@/components/ExportButtons";
 import { resolveRangeParams } from "@/lib/filters";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,19 @@ const ConsultationPaymentsTab = () => {
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
+          <ExportButtons
+            getRows={() => (data.items || []).map((r) => ({
+              "Consult ID": r.consult_id, "User": r.user_name, "User Phone": r.user_phone,
+              "Guruji": r.guruji_name, "Type": r.type,
+              "When": format(new Date(r.started_at), "yyyy-MM-dd HH:mm"),
+              "User Paid (INR)": r.amount,
+              "Guruji Amount": r.guruji_amount,
+              "Platform Commission": r.platform_commission,
+            }))}
+            filenameBase="consultation-payments"
+            sheetName="Consultations"
+            testIdPrefix="pc-export"
+          />
         </div>
       </div>
 

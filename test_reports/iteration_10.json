@@ -1,0 +1,94 @@
+{
+  "summary": "Tested the new Support & Help, Settings, Shop, universal exports, and core regression APIs against the public URL. Backend Support/Shop contracts mostly pass, full UI CRUD and language/calculator flows pass, and the production build succeeds. Found three backend defects: phone-number searches return 500 in Support and Orders, and product IDs are reused after deletion. Frontend also exports only 25 of 60 filtered Orders and has broken seeded images.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/support/tickets?audience=user&search=+91...",
+        "issue": "Searching by a seeded phone number returns HTTP 500 instead of matching tickets. MongoDB raises Location51091 because the unescaped leading '+' is interpreted as an invalid regex quantifier.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "/api/shop/orders?search=+91...",
+        "issue": "Searching Orders by a seeded phone number returns HTTP 500 for the same unescaped-regex failure.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/shop/products",
+        "issue": "product_id is generated from count_documents(). Creating A and B, deleting A, then creating C gave B and C the same product_id (PRD-1011).",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Shop Products / Content Banners",
+        "issue": "4 of 9 seeded Shop product images have naturalWidth=0, and the 'Rudraksha Sale — 30% off' banner image is also broken.",
+        "selector": "[data-testid='products-tab'] img, [data-testid='content-page'] img",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Support and Orders phone search",
+        "issue": "Entering a real seeded +91 phone number causes HTTP 500 and shows 'Failed to load tickets' / 'Failed to load orders'.",
+        "affected_selectors": [
+          "[data-testid='support-search-user']",
+          "[data-testid='orders-search']"
+        ]
+      },
+      {
+        "flow": "Filtered Orders CSV export",
+        "issue": "With no filters, the UI reported 60 matching orders but the downloaded CSV contained only the 25 rows on page 1. The export does not include the complete current filtered result set.",
+        "affected_selectors": [
+          "[data-testid='orders-export-csv']"
+        ]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_support_shop.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration10_serial.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_product_id.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_full.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_state_verify.xml"
+  ],
+  "action_items": [
+    "Escape all user-provided Mongo regex search terms (for example with re.escape) before querying Support tickets and Shop orders; add regression coverage for +91, parentheses, brackets, and other regex metacharacters.",
+    "Replace count_documents()-based product_id generation with an atomic monotonic counter or UUID-backed public ID and add a unique index on product_id.",
+    "Make paginated exports fetch/export every row matching the current filters, not only the current page; Orders reproduced 25 exported versus 60 matched, and Support/Products use the same page-state export pattern.",
+    "Replace the invalid seeded Unsplash URLs or provide a reliable image fallback for products and banners.",
+    "Retest Support/Orders phone search, product ID uniqueness, and filtered exports after fixes."
+  ],
+  "critical_code_review_comments": [
+    "server.py passes raw search strings directly to MongoDB $regex in the new endpoints. Besides the reproduced '+' crash, other regex metacharacters can change query meaning or trigger errors; quote searches before building every regex condition.",
+    "create_product derives PRD numbers from current collection size, which necessarily reuses IDs after non-tail deletions. ID allocation must be independent of mutable row count and protected by a database uniqueness constraint.",
+    "SupportList, ProductsTab, and OrdersTab build exports from their paginated React row state. This architecture cannot satisfy exporting all currently filtered rows when total exceeds page size.",
+    "CouponBody/CouponPatch do not validate positive discount values, ISO dates, expiry >= start, or non-negative limits, and ProductPatch permits blank names/negative prices even though create rejects them. API-side validation should mirror UI rules.",
+    "backend/server.py is 1,998 lines, well over the 700-line maintainability threshold; split Support and Shop models/seeds/routes into focused modules.",
+    "Several new interactive controls lack data-testid attributes, including Orders filter SelectTriggers and multiple coupon/category optional fields, reducing deterministic coverage of the requested filter and validation flows."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_support_shop.py",
+    "/app/backend/tests/ui_support_fixture.py",
+    "/app/test_reports/pytest/pytest_results_iteration10.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_full.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_serial.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_serial_retry.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_state_verify.xml",
+    "/app/test_reports/pytest/pytest_results_iteration10_product_id.xml",
+    "/app/test_reports/iteration_10.json"
+  ],
+  "success_rate": {
+    "backend": "96% effective overall (72/75 checks): all 47 existing regression checks pass after serial state verification; 25/28 new Support/Shop checks pass, with 3 reproducible product defects",
+    "frontend": "Approximately 88% of exercised smoke/integration scenarios passed; calculator, four-language persistence, Support chat/audience switching, Product and Coupon CRUD, categories, order timeline, mobile layout, renamed navigation/content, and export-button presence passed"
+  },
+  "seed_data_creation": "Created isolated TEST_ Support tickets, categories, products, and coupons plus UI test product/coupon; all were removed. The xdist legacy suite temporarily raced Guruji mutations; Pandit Suresh Bhatt was restored to pending and final state was verified as 8 pending, 10 approved, 9 products, 6 categories, 5 coupons, and 0 TEST_UI tickets.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use the public URL. Focused serial new suite currently has exactly 3 failures: Support phone search 500, Orders phone search 500, and duplicate product_id after delete. Orders CSV was inspected directly and had 25 data rows versus 60 filtered results. Build passes. Do not run the legacy mutation suite under xdist when asserting fixed seed counts; its shared seeded Guruji lifecycle tests can race, so use -n 0 for stateful regression checks.",
+  "rca_of_the_issue": "Phone searches fail because raw '+91 ...' text is passed as MongoDB regex and '+' cannot start a regex; Mongo raises Location51091 and FastAPI returns 500. Duplicate product IDs come from using collection count as a sequence, so deletion lowers the next number into an already-used range. Incomplete exports come from serializing only the current paginated React rows instead of the full filtered dataset."
+}

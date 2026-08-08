@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import ExportButtons from "@/components/ExportButtons";
 import { resolveRangeParams } from "@/lib/filters";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -43,6 +44,17 @@ const KundlisTab = () => {
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
+          <ExportButtons
+            getRows={() => rows.map((k) => ({
+              "User": k.user_name, "Phone": k.user_phone,
+              "Type": k.type === "matching" ? "Matching" : "Kundli",
+              "Amount (INR)": k.amount,
+              "Created": format(new Date(k.created_at), "yyyy-MM-dd HH:mm"),
+            }))}
+            filenameBase="kundlis"
+            sheetName="Kundlis"
+            testIdPrefix="kundlis-export"
+          />
         </div>
       </div>
 

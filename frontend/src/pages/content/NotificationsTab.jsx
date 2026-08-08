@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PaperPlaneRight, Users, Sparkle, Bell } from "@phosphor-icons/react";
+import { format as dfFormat } from "date-fns";
+import ExportButtons from "@/components/ExportButtons";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -43,9 +45,24 @@ const NotificationList = ({ audience }) => {
     <div className="space-y-4" data-testid={`notif-list-${audience}`}>
       <div className="flex items-center justify-between">
         <div className="text-sm text-muted-foreground">{rows.length} notifications sent to {audience === "users" ? "users" : "gurujis"}.</div>
-        <Button onClick={() => setDraft({ title: "", message: "", image: "", link: "" })} data-testid={`notif-send-btn-${audience}`} className="bg-primary hover:bg-primary/90">
-          <PaperPlaneRight size={14} className="mr-1.5" weight="bold" /> Send Notification
-        </Button>
+        <div className="flex items-center gap-2">
+          <ExportButtons
+            getRows={() => rows.map((n) => ({
+              "Notification ID": n.notification_id,
+              "Audience": n.audience,
+              "Title": n.title, "Message": n.message,
+              "Recipients": n.recipients, "Status": n.delivery_status,
+              "Sent By": n.sent_by,
+              "Sent At": dfFormat(new Date(n.sent_at), "yyyy-MM-dd HH:mm"),
+            }))}
+            filenameBase={`notifications-${audience}`}
+            sheetName="Notifications"
+            testIdPrefix={`notif-export-${audience}`}
+          />
+          <Button onClick={() => setDraft({ title: "", message: "", image: "", link: "" })} data-testid={`notif-send-btn-${audience}`} className="bg-primary hover:bg-primary/90">
+            <PaperPlaneRight size={14} className="mr-1.5" weight="bold" /> Send Notification
+          </Button>
+        </div>
       </div>
 
       <div className="rounded-lg border border-border bg-card overflow-hidden">

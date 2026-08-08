@@ -1373,6 +1373,610 @@ async def delete_translation(key: str):
     return {"ok": True}
 
 
+# ============================================================================
+# SUPPORT & HELP (User Support + Guruji Support)
+# ============================================================================
+TICKET_STATUSES = ["Open", "In Progress", "Closed"]
+
+USER_COMPLAINTS = [
+    "Payment deducted but consultation didn't start.",
+    "Guruji disconnected within 5 minutes — need refund.",
+    "Kundli PDF is not downloading on my phone.",
+    "Ordered a Rudraksha mala 8 days ago — no update.",
+    "Wallet balance is not updating after recharge of ₹500.",
+    "I want to change my registered mobile number.",
+    "How do I cancel my upcoming scheduled consultation?",
+    "The Guruji was rude — please review the recording.",
+    "OTP is not being received on my mobile.",
+    "App keeps crashing during video consultations.",
+]
+GURUJI_COMPLAINTS = [
+    "My payout for last week's payouts hasn't reached my bank yet.",
+    "A user gave a 1-star rating without any explanation.",
+    "How do I upload a new profile photo? The button doesn't work.",
+    "My schedule shows a slot I never made available.",
+    "Please update my bank IFSC — I've changed branches.",
+    "Video call quality drops after 10 minutes.",
+    "I need to update my per-minute rate for video sessions.",
+    "A chat consultation was marked completed but I never joined.",
+    "Certification upload is stuck at 90%.",
+    "How can I go offline temporarily for 2 days?",
+]
+
+ADMIN_REPLY_TEMPLATES = [
+    "Hi, thanks for reaching out. We're looking into this and will get back within 24 hrs.",
+    "We've raised this with the finance team. Your refund is being processed and should reflect in 3-5 business days.",
+    "Could you please share a screenshot? That'll help us investigate faster.",
+    "This has now been resolved from our end — please check and confirm.",
+    "Apologies for the inconvenience. We've credited ₹100 to your wallet as a goodwill gesture.",
+]
+
+
+async def _seed_support():
+    """Seed support tickets and message history if empty."""
+    if await db.support_tickets.count_documents({}) > 0:
+        return
+    rng = random.Random(9911)
+    now = datetime.now(timezone.utc)
+
+    users = await db.users.find({}, {"_id": 0}).to_list(100)
+    gurujis = await db.gurujis.find({"status": "approved"}, {"_id": 0}).to_list(100)
+
+    def _mk_ticket(sender_kind, sender):
+        created = now - timedelta(days=rng.randint(0, 40), hours=rng.randint(0, 20), minutes=rng.randint(0, 59))
+        pool = USER_COMPLAINTS if sender_kind == "user" else GURUJI_COMPLAINTS
+        desc = rng.choice(pool)
+        status = rng.choices(TICKET_STATUSES, weights=[5, 3, 4])[0]
+        ticket_id = str(uuid.uuid4())
+        ticket = {
+            "id": ticket_id,
+            "ticket_id": f"TK-{rng.randint(100000, 999999)}",
+            "audience": sender_kind,  # user | guruji
+            "sender_id": sender["id"],
+            "sender_name": sender["name"],
+            "sender_phone": sender.get("phone", ""),
+            "sender_photo": sender.get("photo", ""),
+            "description": desc,
+            "status": status,
+            "created_at": created.isoformat(),
+            "last_message_at": created.isoformat(),
+        }
+        # messages
+        msgs = [{
+            "id": str(uuid.uuid4()),
+            "ticket_id": ticket_id,
+            "author": "sender",
+            "author_name": sender["name"],
+            "text": desc,
+            "at": created.isoformat(),
+        }]
+        n_replies = rng.randint(0, 4)
+        cursor = created
+        for _ in range(n_replies):
+            cursor = cursor + timedelta(hours=rng.randint(1, 20))
+            side = rng.choice(["admin", "sender"])
+            if side == "admin":
+                msgs.append({
+                    "id": str(uuid.uuid4()),
+                    "ticket_id": ticket_id,
+                    "author": "admin",
+                    "author_name": "Aditya Rao",
+                    "text": rng.choice(ADMIN_REPLY_TEMPLATES),
+                    "at": cursor.isoformat(),
+                })
+            else:
+                msgs.append({
+                    "id": str(uuid.uuid4()),
+                    "ticket_id": ticket_id,
+                    "author": "sender",
+                    "author_name": sender["name"],
+                    "text": rng.choice([
+                        "Thanks, waiting for update.",
+                        "Please help urgently.",
+                        "Okay, but the issue is still there.",
+                        "Yes, I've attached the screenshot in email.",
+                        "Got it, thanks for the quick response!",
+                    ]),
+                    "at": cursor.isoformat(),
+                })
+        ticket["last_message_at"] = msgs[-1]["at"]
+        if status == "Closed":
+            ticket["closed_at"] = (datetime.fromisoformat(msgs[-1]["at"]) + timedelta(hours=1)).isoformat()
+        return ticket, msgs
+
+    ticket_docs, msg_docs = [], []
+    for u in users:
+        for _ in range(rng.randint(0, 2)):
+            t, ms = _mk_ticket("user", u)
+            ticket_docs.append(t)
+            msg_docs.extend(ms)
+    for g in gurujis:
+        for _ in range(rng.randint(0, 2)):
+            t, ms = _mk_ticket("guruji", g)
+            ticket_docs.append(t)
+            msg_docs.extend(ms)
+
+    if ticket_docs:
+        await db.support_tickets.insert_many(ticket_docs)
+    if msg_docs:
+        await db.ticket_messages.insert_many(msg_docs)
+
+
+# ============================================================================
+# SHOP: Products, Categories, Orders, Coupons
+# ============================================================================
+CATEGORY_SEED = [
+    ("Malas & Rosaries", "Prayer beads, rudraksha, sphatik malas"),
+    ("Yantras & Idols",   "Sacred yantras, deity idols, brass items"),
+    ("Books & Guides",    "Astrology & vedic reference books"),
+    ("Puja Essentials",   "Diyas, kalash, incense, ghee items"),
+    ("Gemstones",         "Certified natural gemstones"),
+    ("Apparel",           "Dhoti, kurta, meditation wear"),
+]
+
+PRODUCT_SEED = [
+    ("Rudraksha Mala 108 Beads", "Malas & Rosaries", 1499, ["Standard"], "Authentic 5-mukhi Rudraksha mala with 108 beads plus guru bead. Energised on request."),
+    ("Panchmukhi Yantra (Copper)","Yantras & Idols", 2299, ["4x4 in", "6x6 in"], "Hand-etched copper Panchmukhi Yantra for prosperity and protection."),
+    ("Sphatik Shiv Lingam",       "Yantras & Idols", 3499, ["Small", "Medium", "Large"], "Natural crystal (sphatik) Shiv Lingam. Comes with a wooden base."),
+    ("Vedic Astrology Book Set",  "Books & Guides",  899,  ["1 Volume", "3 Volume Set"], "Introduction to Vedic astrology. Beginner to advanced coverage."),
+    ("Copper Kalash for Puja",    "Puja Essentials", 1199, ["500 ml", "1 L"], "Pure copper kalash with lid, ideal for daily puja."),
+    ("Handmade Brass Diya (Pair)","Puja Essentials", 649,  ["Standard"], "Traditional brass diyas — a pair, hand-polished."),
+    ("Certified Yellow Sapphire", "Gemstones",       12499,["2 ct", "3 ct", "5 ct"], "Lab-certified yellow sapphire (Pukhraj) — 100% natural."),
+    ("Ruby (Manik) — Certified",  "Gemstones",       15999,["2 ct", "3 ct"], "Lab-certified natural Burmese ruby."),
+    ("Cotton Puja Dhoti",         "Apparel",         799,  ["S", "M", "L", "XL"], "Pure cotton dhoti for daily puja, unstitched."),
+]
+
+COUPON_SEED = [
+    ("WELCOME10",  "percent", 10, 500, 200, 500),
+    ("FIRSTORDER", "percent", 20, 1000, 400, 1000),
+    ("FLAT100",    "fixed",   100, 500, None, 2000),
+    ("FESTIVE25",  "percent", 25, 1500, 750, 300),
+    ("MALA50",     "fixed",   50, 300, None, 5000),
+]
+
+DELIVERY_STATUSES = ["Order Placed", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
+
+
+async def _seed_shop():
+    now = datetime.now(timezone.utc)
+    rng = random.Random(7331)
+
+    # Categories
+    if await db.product_categories.count_documents({}) == 0:
+        for i, (name, desc) in enumerate(CATEGORY_SEED):
+            await db.product_categories.insert_one({
+                "id": str(uuid.uuid4()),
+                "name": name,
+                "description": desc,
+                "created_at": (now - timedelta(days=365 - i * 10)).isoformat(),
+            })
+
+    # Products (shop_products - the master shop catalog)
+    if await db.shop_products.count_documents({}) == 0:
+        prod_seq = 1000
+        image_map = {
+            "Malas & Rosaries":  UNSPLASH["product1"],
+            "Yantras & Idols":   UNSPLASH["product2"],
+            "Books & Guides":    UNSPLASH["product4"],
+            "Puja Essentials":   UNSPLASH["product1"],
+            "Gemstones":         UNSPLASH["product3"],
+            "Apparel":           UNSPLASH["product4"],
+        }
+        for name, cat, price, sizes, desc in PRODUCT_SEED:
+            prod_seq += 1
+            await db.shop_products.insert_one({
+                "id": str(uuid.uuid4()),
+                "product_id": f"PRD-{prod_seq}",
+                "name": name,
+                "images": [image_map.get(cat, UNSPLASH["product1"])],
+                "price": price,
+                "sizes": sizes,
+                "description": desc,
+                "category": cat,
+                "created_at": (now - timedelta(days=rng.randint(30, 300))).isoformat(),
+                "active": True,
+            })
+
+    # Global orders (shop_orders — union of user + guruji orders)
+    if await db.shop_orders.count_documents({}) == 0:
+        products = await db.shop_products.find({}, {"_id": 0}).to_list(100)
+        users = await db.users.find({}, {"_id": 0}).to_list(100)
+        gurujis = await db.gurujis.find({"status": "approved"}, {"_id": 0}).to_list(100)
+        order_seq = 50000
+        for _ in range(60):
+            customer_kind = rng.choices(["user", "guruji"], weights=[7, 3])[0]
+            customer = rng.choice(users) if customer_kind == "user" else rng.choice(gurujis)
+            product = rng.choice(products)
+            qty = rng.randint(1, 3)
+            ordered = now - timedelta(days=rng.randint(0, 90), hours=rng.randint(0, 23))
+            payment_status = rng.choices(["Paid", "Cash on Delivery"], weights=[7, 3])[0]
+            delivery = rng.choices(DELIVERY_STATUSES, weights=[1, 2, 2, 2, 2, 8, 1, 1])[0]
+            # tracking history: build up till current status
+            idx = DELIVERY_STATUSES.index(delivery) if delivery in DELIVERY_STATUSES else 5
+            if delivery in ("Cancelled", "Returned"):
+                idx = min(idx, 5)
+            history = []
+            cursor = ordered
+            for step in DELIVERY_STATUSES[:idx + 1]:
+                history.append({"status": step, "at": cursor.isoformat()})
+                cursor = cursor + timedelta(hours=rng.randint(6, 30))
+            if delivery in ("Cancelled", "Returned") and delivery not in [h["status"] for h in history]:
+                history.append({"status": delivery, "at": cursor.isoformat()})
+            order_seq += 1
+            await db.shop_orders.insert_one({
+                "id": str(uuid.uuid4()),
+                "order_id": f"ORD-{order_seq}",
+                "customer_kind": customer_kind,
+                "customer_id": customer["id"],
+                "customer_name": customer["name"],
+                "customer_phone": customer.get("phone", ""),
+                "product_id": product["product_id"],
+                "product_name": product["name"],
+                "product_image": product["images"][0] if product["images"] else "",
+                "quantity": qty,
+                "unit_price": product["price"],
+                "total_amount": product["price"] * qty,
+                "size": rng.choice(product["sizes"]) if product["sizes"] else "",
+                "payment_status": payment_status,
+                "delivery_status": delivery,
+                "delivery_address": rng.choice(CITIES),
+                "ordered_at": ordered.isoformat(),
+                "tracking_history": history,
+            })
+
+    # Coupons
+    if await db.coupons.count_documents({}) == 0:
+        for code, ctype, val, min_order, max_disc, usage_limit in COUPON_SEED:
+            start = now - timedelta(days=rng.randint(5, 60))
+            expiry = now + timedelta(days=rng.randint(15, 120))
+            await db.coupons.insert_one({
+                "id": str(uuid.uuid4()),
+                "code": code,
+                "discount_type": ctype,
+                "discount_value": val,
+                "min_order_amount": min_order,
+                "max_discount": max_disc,
+                "start_date": start.date().isoformat(),
+                "expiry_date": expiry.date().isoformat(),
+                "usage_limit": usage_limit,
+                "used_count": rng.randint(0, min(50, usage_limit - 1)),
+                "active": True,
+                "created_at": start.isoformat(),
+            })
+
+
+@app.on_event("startup")
+async def on_startup_support_shop():
+    await _seed_support()
+    await _seed_shop()
+
+
+# ==================== SUPPORT ENDPOINTS ====================
+@api_router.get("/support/tickets")
+async def list_tickets(
+    audience: Literal["user", "guruji"] = Query(...),
+    search: Optional[str] = Query(None),
+    status: Optional[str] = Query("all"),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=5, le=200),
+):
+    s, e = _validate_range(start_date, end_date)
+    q = {"audience": audience}
+    if status and status != "all":
+        q["status"] = status
+    if search:
+        q["$or"] = [
+            {"sender_name": {"$regex": search, "$options": "i"}},
+            {"sender_phone": {"$regex": search}},
+            {"ticket_id": {"$regex": search, "$options": "i"}},
+        ]
+    q.update(_date_query("created_at", s, e))
+    total = await db.support_tickets.count_documents(q)
+    rows = await db.support_tickets.find(q, {"_id": 0}).sort("last_message_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+@api_router.get("/support/tickets/{ticket_id}")
+async def get_ticket(ticket_id: str):
+    t = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    msgs = await db.ticket_messages.find({"ticket_id": ticket_id}, {"_id": 0}).sort("at", 1).to_list(500)
+    return {"ticket": t, "messages": msgs}
+
+
+class TicketReplyBody(BaseModel):
+    text: str
+    admin_name: Optional[str] = "Aditya Rao"
+
+
+@api_router.post("/support/tickets/{ticket_id}/reply")
+async def reply_ticket(ticket_id: str, body: TicketReplyBody):
+    t = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if t.get("status") == "Closed":
+        raise HTTPException(status_code=409, detail="This ticket is closed")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    msg = {
+        "id": str(uuid.uuid4()),
+        "ticket_id": ticket_id,
+        "author": "admin",
+        "author_name": body.admin_name,
+        "text": body.text.strip(),
+        "at": now_iso,
+    }
+    if not msg["text"]:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+    await db.ticket_messages.insert_one(msg)
+    await db.support_tickets.update_one(
+        {"id": ticket_id},
+        {"$set": {"last_message_at": now_iso, "status": "In Progress" if t["status"] == "Open" else t["status"]}},
+    )
+    msg.pop("_id", None)
+    return msg
+
+
+class TicketStatusBody(BaseModel):
+    status: Literal["Open", "In Progress", "Closed"]
+
+
+@api_router.patch("/support/tickets/{ticket_id}/status")
+async def update_ticket_status(ticket_id: str, body: TicketStatusBody):
+    upd = {"status": body.status}
+    if body.status == "Closed":
+        upd["closed_at"] = datetime.now(timezone.utc).isoformat()
+    res = await db.support_tickets.update_one({"id": ticket_id}, {"$set": upd})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return {"ok": True, "status": body.status}
+
+
+# ==================== SHOP: CATEGORIES ====================
+class CategoryBody(BaseModel):
+    name: str
+    description: Optional[str] = ""
+
+
+@api_router.get("/shop/categories")
+async def list_categories():
+    rows = await db.product_categories.find({}, {"_id": 0}).sort("name", 1).to_list(200)
+    # attach product counts
+    for r in rows:
+        r["product_count"] = await db.shop_products.count_documents({"category": r["name"]})
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.post("/shop/categories")
+async def create_category(body: CategoryBody):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Name cannot be empty")
+    if await db.product_categories.find_one({"name": name}):
+        raise HTTPException(status_code=409, detail="Category already exists")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": name,
+        "description": body.description or "",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.product_categories.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.delete("/shop/categories/{category_id}")
+async def delete_category(category_id: str):
+    cat = await db.product_categories.find_one({"id": category_id}, {"_id": 0})
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found")
+    in_use = await db.shop_products.count_documents({"category": cat["name"]})
+    if in_use > 0:
+        raise HTTPException(status_code=409, detail=f"Cannot delete — {in_use} product(s) still use this category. Reassign them first.")
+    await db.product_categories.delete_one({"id": category_id})
+    return {"ok": True}
+
+
+# ==================== SHOP: PRODUCTS ====================
+class ProductBody(BaseModel):
+    name: str
+    images: List[str] = []
+    price: float
+    sizes: List[str] = []
+    description: Optional[str] = ""
+    category: str
+    active: bool = True
+
+
+@api_router.get("/shop/products")
+async def list_products(
+    search: Optional[str] = Query(None),
+    category: Optional[str] = Query("all"),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=5, le=200),
+):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if category and category != "all":
+        q["category"] = category
+    if search:
+        q["name"] = {"$regex": search, "$options": "i"}
+    q.update(_date_query("created_at", s, e))
+    total = await db.shop_products.count_documents(q)
+    rows = await db.shop_products.find(q, {"_id": 0}).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+@api_router.get("/shop/products/{product_id}")
+async def get_product(product_id: str):
+    p = await db.shop_products.find_one({"id": product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return p
+
+
+@api_router.post("/shop/products")
+async def create_product(body: ProductBody):
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="Name is required")
+    if body.price < 0:
+        raise HTTPException(status_code=422, detail="Price must be >= 0")
+    # verify category exists
+    if not await db.product_categories.find_one({"name": body.category}):
+        raise HTTPException(status_code=422, detail="Category does not exist")
+    seq = await db.shop_products.count_documents({})
+    doc = {
+        "id": str(uuid.uuid4()),
+        "product_id": f"PRD-{1000 + seq + 1}",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        **body.model_dump(),
+    }
+    await db.shop_products.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+class ProductPatch(BaseModel):
+    name: Optional[str] = None
+    images: Optional[List[str]] = None
+    price: Optional[float] = None
+    sizes: Optional[List[str]] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    active: Optional[bool] = None
+
+
+@api_router.patch("/shop/products/{product_id}")
+async def update_product(product_id: str, body: ProductPatch):
+    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "category" in upd and not await db.product_categories.find_one({"name": upd["category"]}):
+        raise HTTPException(status_code=422, detail="Category does not exist")
+    res = await db.shop_products.update_one({"id": product_id}, {"$set": upd})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"ok": True}
+
+
+@api_router.delete("/shop/products/{product_id}")
+async def delete_product(product_id: str):
+    res = await db.shop_products.delete_one({"id": product_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"ok": True}
+
+
+# ==================== SHOP: ORDERS ====================
+@api_router.get("/shop/orders")
+async def list_shop_orders(
+    search: Optional[str] = Query(None),
+    customer_kind: Optional[str] = Query("all"),
+    payment_status: Optional[str] = Query("all"),
+    delivery_status: Optional[str] = Query("all"),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=5, le=200),
+):
+    s, e = _validate_range(start_date, end_date)
+    q = {}
+    if customer_kind and customer_kind != "all":
+        q["customer_kind"] = customer_kind
+    if payment_status and payment_status != "all":
+        q["payment_status"] = payment_status
+    if delivery_status and delivery_status != "all":
+        q["delivery_status"] = delivery_status
+    if search:
+        q["$or"] = [
+            {"customer_name": {"$regex": search, "$options": "i"}},
+            {"customer_phone": {"$regex": search}},
+            {"order_id": {"$regex": search, "$options": "i"}},
+            {"product_name": {"$regex": search, "$options": "i"}},
+            {"product_id": {"$regex": search, "$options": "i"}},
+        ]
+    q.update(_date_query("ordered_at", s, e))
+    total = await db.shop_orders.count_documents(q)
+    rows = await db.shop_orders.find(q, {"_id": 0}).sort("ordered_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+@api_router.get("/shop/orders/{order_id}")
+async def get_shop_order(order_id: str):
+    o = await db.shop_orders.find_one({"id": order_id}, {"_id": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return o
+
+
+# ==================== SHOP: COUPONS ====================
+class CouponBody(BaseModel):
+    code: str
+    discount_type: Literal["percent", "fixed"]
+    discount_value: float
+    min_order_amount: Optional[float] = None
+    max_discount: Optional[float] = None
+    start_date: str
+    expiry_date: str
+    usage_limit: Optional[int] = None
+    active: bool = True
+
+
+@api_router.get("/shop/coupons")
+async def list_coupons():
+    rows = await db.coupons.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return {"items": rows, "total": len(rows)}
+
+
+@api_router.post("/shop/coupons")
+async def create_coupon(body: CouponBody):
+    code = body.code.strip().upper()
+    if not code:
+        raise HTTPException(status_code=422, detail="Code required")
+    if await db.coupons.find_one({"code": code}):
+        raise HTTPException(status_code=409, detail="Coupon code already exists")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "used_count": 0,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        **body.model_dump(),
+        "code": code,
+    }
+    await db.coupons.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+class CouponPatch(BaseModel):
+    discount_type: Optional[Literal["percent", "fixed"]] = None
+    discount_value: Optional[float] = None
+    min_order_amount: Optional[float] = None
+    max_discount: Optional[float] = None
+    start_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    usage_limit: Optional[int] = None
+    active: Optional[bool] = None
+
+
+@api_router.patch("/shop/coupons/{coupon_id}")
+async def update_coupon(coupon_id: str, body: CouponPatch):
+    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    res = await db.coupons.update_one({"id": coupon_id}, {"$set": upd})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Coupon not found")
+    return {"ok": True}
+
+
+@api_router.delete("/shop/coupons/{coupon_id}")
+async def delete_coupon(coupon_id: str):
+    res = await db.coupons.delete_one({"id": coupon_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Coupon not found")
+    return {"ok": True}
+
+
 app.include_router(api_router)
 
 

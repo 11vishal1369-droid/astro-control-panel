@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Outlet, NavLink, useLocation } from "react-router-dom";
 import { SECTIONS } from "@/lib/sections";
+import { useI18n } from "@/lib/i18n";
 import { MoonStars, MagnifyingGlass, Bell, SignOut, List, X } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 const AdminLayout = () => {
   const location = useLocation();
+  const { t } = useI18n();
   const active = SECTIONS.find((s) => location.pathname.startsWith(`/${s.slug}`));
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -15,7 +17,7 @@ const AdminLayout = () => {
   const handleSearchSubmit = (e) => {
     if (e.key === "Enter") {
       const q = e.target.value.trim();
-      if (q) toast.info(`Search coming soon: “${q}”`);
+      if (q) toast.info(`Search coming soon: "${q}"`);
     }
   };
 
@@ -59,7 +61,7 @@ const AdminLayout = () => {
         </div>
 
         <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
-          <div className="px-3 pt-2 pb-3 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Manage</div>
+          <div className="px-3 pt-2 pb-3 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{t("nav.manage")}</div>
           {SECTIONS.map((s) => {
             const Icon = s.icon;
             return (
@@ -79,7 +81,7 @@ const AdminLayout = () => {
                   <>
                     <span className={["absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full", isActive ? "bg-primary" : "bg-transparent"].join(" ")} />
                     <Icon size={18} weight={isActive ? "fill" : "regular"} className={isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"} />
-                    <span className={isActive ? "font-medium" : ""}>{s.label}</span>
+                    <span className={isActive ? "font-medium" : ""}>{t(s.labelKey, s.label)}</span>
                   </>
                 )}
               </NavLink>
@@ -126,9 +128,9 @@ const AdminLayout = () => {
           </button>
 
           <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Admin</span>
+            <span className="text-muted-foreground">{t("header.admin")}</span>
             <span className="text-muted-foreground/60">/</span>
-            <span className="font-medium">{active?.label ?? "Dashboard"}</span>
+            <span className="font-medium">{active ? t(active.labelKey, active.label) : t("nav.dashboard")}</span>
           </div>
 
           <div className="ml-auto flex items-center gap-2 md:gap-3">
@@ -136,7 +138,7 @@ const AdminLayout = () => {
               <MagnifyingGlass size={16} className="text-muted-foreground" />
               <input
                 data-testid="global-search"
-                placeholder="Search users, gurujis, orders…"
+                placeholder={t("header.search_placeholder")}
                 onKeyDown={handleSearchSubmit}
                 className="bg-transparent outline-none text-sm flex-1 placeholder:text-muted-foreground"
               />

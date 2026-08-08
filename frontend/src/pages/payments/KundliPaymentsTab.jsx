@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import ExportButtons from "@/components/ExportButtons";
 import { resolveRangeParams } from "@/lib/filters";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { MagnifyingGlass, MoonStars } from "@phosphor-icons/react";
@@ -53,6 +54,18 @@ const KundliPaymentsTab = () => {
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
+          <ExportButtons
+            getRows={() => (data.items || []).map((p) => ({
+              "Payment ID": p.payment_id, "User": p.user_name, "Phone": p.user_phone,
+              "Type": p.kundli_type === "matching" ? "Matching" : "Kundli",
+              "Amount (INR)": p.amount, "Status": p.payment_status,
+              "Date": format(new Date(p.created_at), "yyyy-MM-dd HH:mm"),
+              "Transaction ID": p.transaction_id,
+            }))}
+            filenameBase="kundli-payments"
+            sheetName="KundliPayments"
+            testIdPrefix="pk-export"
+          />
         </div>
       </div>
       <div className="rounded-lg border border-border bg-card overflow-hidden">

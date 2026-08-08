@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import ExportButtons from "@/components/ExportButtons";
 import { resolveRangeParams } from "@/lib/filters";
 import { MagnifyingGlass, Info } from "@phosphor-icons/react";
 
@@ -38,7 +39,19 @@ const AllUsersTab = ({ onOpenProfile }) => {
             className="bg-transparent outline-none text-sm flex-1 placeholder:text-muted-foreground"
           />
         </div>
-        <DateRangeFilter value={filter} onChange={setFilter} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeFilter value={filter} onChange={setFilter} />
+          <ExportButtons
+            getRows={() => rows.map((u) => ({
+              "Name": u.name, "Phone": u.phone, "Email": u.email,
+              "Registered": format(new Date(u.registered_at), "yyyy-MM-dd"),
+              "Wallet Balance (INR)": u.wallet_balance ?? 0,
+            }))}
+            filenameBase="users"
+            sheetName="Users"
+            testIdPrefix="users-export"
+          />
+        </div>
       </div>
 
       <div className="rounded-lg border border-border bg-card overflow-hidden">

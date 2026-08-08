@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="3" time="0.634" timestamp="2026-08-08T08:32:23.211561+00:00" hostname="agent-env-b785ff42-a51e-4012-aac9-253a93fa1a28"><testcase classname="tests.backend_test.TestApprovedGurujiData" name="test_approved_seed_contract" time="0.200"><failure message="assert 11 == 10">backend/tests/backend_test.py:159: in test_approved_seed_contract
+    assert data["total"] == 10
+E   assert 11 == 10</failure></testcase><testcase classname="tests.backend_test.TestRegistrationDecisions" name="test_approve_moves_pending_to_approved" time="0.240" /><testcase classname="tests.backend_test.TestPendingGurujis" name="test_pending_seed_contract" time="0.040"><failure message="assert 7 == 8">backend/tests/backend_test.py:112: in test_pending_seed_contract
+    assert data["total"] == 8
+E   assert 7 == 8</failure></testcase></testsuite></testsuites>

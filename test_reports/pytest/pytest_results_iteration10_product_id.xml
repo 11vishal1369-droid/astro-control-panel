@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.577" timestamp="2026-08-08T08:34:00.684981+00:00" hostname="agent-env-b785ff42-a51e-4012-aac9-253a93fa1a28"><testcase classname="tests.test_support_shop.TestShopProducts" name="test_generated_product_ids_remain_unique_after_deletion" time="0.391"><failure message="AssertionError: Deleting a product caused reuse of an existing product_id&#10;assert 'PRD-1011' != 'PRD-1011'">backend/tests/test_support_shop.py:272: in test_generated_product_ids_remain_unique_after_deletion
+    assert third.json()["product_id"] != second.json()["product_id"], "Deleting a product caused reuse of an existing product_id"
+E   AssertionError: Deleting a product caused reuse of an existing product_id
+E   assert 'PRD-1011' != 'PRD-1011'</failure></testcase></testsuite></testsuites>

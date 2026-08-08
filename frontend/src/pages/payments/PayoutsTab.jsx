@@ -3,6 +3,7 @@ import axios from "axios";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DateRangeFilter from "@/components/DateRangeFilter";
+import ExportButtons from "@/components/ExportButtons";
 import { resolveRangeParams } from "@/lib/filters";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,21 @@ const PayoutsTab = () => {
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
+          <ExportButtons
+            getRows={() => (data.items || []).map((r) => ({
+              "Payout ID": r.payout_id,
+              "Guruji": r.guruji_name, "Guruji Phone": r.guruji_phone,
+              "User": r.user_name, "Consult ID": r.consult_id,
+              "Type": r.type, "Duration (min)": r.duration_min,
+              "Amount (INR)": r.amount, "Guruji Amount": r.guruji_amount,
+              "Commission": r.platform_commission,
+              "When": format(new Date(r.started_at), "yyyy-MM-dd HH:mm"),
+              "Status": r.payout_status, "Reference": r.payout_reference || "",
+            }))}
+            filenameBase="payouts"
+            sheetName="Payouts"
+            testIdPrefix="payouts-export"
+          />
         </div>
       </div>
 

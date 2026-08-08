@@ -1,67 +1,114 @@
-# AstroAdmin — Product Requirements
+# AstroTalk-style Admin Panel — PRD
 
 ## Original Problem Statement
-Build an admin panel for a two-app AstroTalk-like platform (User app + Guruji app). The admin panel is the central console with **10 sections**:
-1. Dashboard  2. Users  3. Gurujis  4. Schedule  5. E-commerce  6. Consultation Reports  7. Payments & Payouts  8. Content & Language  9. Support & Notifications  10. System Settings
+An admin panel for two mobile apps (User App + Guruji App), similar to AstroTalk, with 10 sections:
+1. Dashboard  2. Users  3. Gurujis  4. Schedule  5. E-commerce (Shop)  6. Consultation Reports
+7. Payments & Payouts  8. Content & Notifications  9. Support & Help  10. Settings
 
-Starting with the Dashboard which displays 5 KPIs (Total Users, Total Gurujis, Total Consultations, Total Earnings ₹, Total Complaints) plus a date-range filter with an **All Time** option.
+**Preferred language**: English. Interface should also switch languages via a selector (EN / HI / BN / TA).
 
-## User Choices (Feb 2026)
-- Currency: INR (₹)
-- Data: mock for now
-- Visual style: distinctive — "surprise me"
-- Sidebar: all 10 sections wired
+## Tech Stack
+- Frontend: React 19, Tailwind + Shadcn UI, Axios, dayjs/date-fns, xlsx, recharts, phosphor-icons
+- Backend: FastAPI, Motor (async MongoDB), Pydantic
+- DB: MongoDB (single-tenant, no auth guard yet)
+- All data seeded on startup for a live-app feel.
 
-## Architecture
-- **Backend:** FastAPI, single `/api/dashboard` endpoint with query params `preset|start_date|end_date`. In-memory 400-day synthetic time series generator. Deltas computed vs the immediately preceding equivalent window.
-- **Frontend:** React + Tailwind + shadcn UI + recharts + phosphor-icons. Dark cosmic theme with orange `#FF6B00` primary. `AdminLayout` shell with responsive sidebar (mobile drawer + backdrop) and sticky glass header.
+## What has been implemented (as of 2026-02)
 
-## Implemented (2026-02)
-- Cosmic dark theme (Outfit + Plus Jakarta Sans, orange accent, tracing-beam KPI, grid-borders)
-- Fixed sidebar with 10 links (`data-testid=sidebar-link-<slug>`) + mobile drawer with hamburger
-- Sticky header: breadcrumb, wired search (Enter → toast), notifications (toast), profile + sign-out (toast)
-- Dashboard: 5 KPI cards, Earnings & Consultations dual-area chart, Topic split bars, New Users bar chart, Top Gurujis leaderboard, Recent Consultations table
-- Date range filter: All Time / Today / 7d / 30d / 90d presets + shadcn 2-month range calendar with Apply/Clear
-- Backend validation: 422 for malformed dates, reversed ranges, unknown presets
-- Placeholder pages for 9 non-dashboard sections
+### Dashboard
+- KPIs (users, gurujis, consultations, earnings, complaints) with delta % vs previous window
+- Date preset filter (Today / 7d / 30d / 90d / All-time / custom range)
+- Recent consultations table + Top gurujis + Topic split
 
-## Verified
-- iteration_1 & iteration_2 tests: 12/12 backend, all requested frontend flows on desktop + 390×844 mobile.
+### Users
+- All Users tab (search by name/phone, date range, CSV/XLSX export, profile drawer)
+- Kundlis tab (Kundli / Matching filter, more-info dialog, CSV/XLSX export)
+- Activity & Consultation tab
+- Rich UserProfileSheet: Kundlis, Consultations, Orders, Wallet
 
-## Backlog (P0/P1/P2)
-- **P0 next:** Users section (list, filters, KYC status, block/unblock)
-- **P0 next:** Gurujis section (onboarding queue, rate cards, availability)
-- **P1:** Schedule (calendar + slot mgmt), Consultation Reports (records + refunds), Payments & Payouts (wallet + payout runs)
-- **P1:** E-commerce (products/orders), Content & Language (i18n copies + push templates)
-- **P2:** Support & Notifications (tickets + broadcast), System Settings (roles, commission, feature flags)
-- **P2:** Real MongoDB models replacing mock generator; JWT admin auth; realtime activity via SSE
+### Gurujis
+- New Registration tab (approve / reject flow, doc gating)
+- Activity tab (per-guruji filters)
+- All Gurujis tab (search, ratings, earnings, CSV/XLSX export)
+- Blacklisted tab (undo)
+- Rich GurujiProfileSheet with docs, reviews, wallet, bank details
 
-## Iteration 3–4 (Gurujis section — 2026-02)
-- Backend: `/api/gurujis/pending`, `/gurujis/{id}/approve|reject` (409 guard on non-pending), `/gurujis/{id}/documents/{aadhaar|certification}`, `/gurujis`, `/gurujis/{id}`, `/gurujis/{id}/reviews|orders|consultations`, `/consultations` (approved-only + type filter), `/consultations/{id}/paid`.
-- MongoDB seed on startup (idempotent): 8 pending + 10 approved gurujis, per-minute rate cards (chat/call/video), ~350 consultations, reviews, orders.
-- Frontend: `/gurujis` page with two tabs (New Registration + Activity), profile drawer with 5 tabs (Profile · Ratings · Orders · History · Wallet), Paid switch mirrors to wallet in-place.
-- Shared helper `lib/filters.js#resolveRangeParams` for preset→date-range translation.
-- Verified iteration_4: 36/36 backend serial, all frontend regressions green.
+### Schedule
+- Custom date range, type/status filters, sort by date/user/guruji, pagination
+- More-info dialog, CSV/XLSX export
 
-## Iteration 5–6 (Gurujis: PAN + Blacklist — 2026-02)
-- Added PAN card as a third document (`pan_number`, `pan_image`, `pan_approved`) alongside Aadhaar + Certification.
-- Blacklist workflow: `POST /gurujis/{id}/blacklist` (approved→blacklisted), `POST /gurujis/{id}/unblacklist` (blacklisted→approved), `GET /gurujis/blacklisted`. All state transitions guarded via `modified_count` check → race-safe 409.
-- Blacklisted gurujis excluded from `/gurujis` and `/consultations` — they cannot be selected for new consultations.
-- New third tab "See Blacklisted" with grayscale avatars, Restore action, and Get Info drilldown. Approved profile now shows a red "Blacklist Guruji" button; blacklisted profile shows a green "Restore Access" button.
-- Fixed race condition (modified_count guard), mobile tab wrap, and broken PAN image URL.
-- Verified iteration_6: 17/17 focused backend + 100% frontend regression checks.
+### Shop (NEW)
+- **Products tab**: category filter, date filter, search-by-name, pagination, add/edit product (images, name, price, sizes, description, category, active toggle), delete with confirm
+- **Categories manager** (inside Products): list w/ product counts, create, delete (blocked if products still assigned)
+- **Orders tab**: search by customer/phone/order id/product, filters (customer kind, payment, delivery), date range, More Info dialog with full tracking history timeline, CSV/XLSX export
+- **Coupon Codes tab**: full CRUD (code, %/fixed, min order, max discount, dates, usage limit, active), activate/deactivate switch, CSV/XLSX export
 
-## Iteration 7–9 (Docs UX — 2026-02)
-- Removed PAN Card entirely (frontend + backend seed + endpoint whitelist). Every guruji profile now has exactly two documents: Aadhaar + Certification.
-- Each document exposes View (opens full-screen `DocumentPreviewDialog`) and Download controls in every context — pending list rows, approved profile DocRow, and inside the fullscreen dialog itself.
-- Downloads unified through `/app/frontend/src/lib/download.js` (`downloadDocument(url, filename)`), which fetches → Blob → object URL so browser download events fire even for cross-origin images. Graceful fallback opens in new tab if fetch/CORS fails.
-- Fullscreen dialog is truly viewport-sized (`w-screen h-screen sm:w-[96vw] sm:h-[92vh]`) — measured 1843×994 at 1920×1080 (96% × 92%).
-- Verified iteration_9: all functional tests green (100% frontend browser download events captured for pending + approved paths). Prod build `yarn build` compiles clean with zero ESLint errors.
+### Consultation Reports
+- Placeholder (backend `/api/consultations` is live). Full report UI = future task.
 
-## Iteration 10 (Users + Schedule + Payments + Content + All Gurujis + Bank — 2026-02)
-- **Users** page with 3 tabs (All Users, Kundli's, Activity & Consultation) + rich UserProfileSheet with 4 sub-tabs (Kundli, Activity, E-Commerce, Wallet). Client-side jsPDF for Kundli downloads (both types).
-- **Schedule** page with search, type/status/date/sort filters, pagination (10/25/50/100), View Details dialog, XLSX + CSV export via SheetJS.
-- **Payments & Payouts** page with 3 sub-tabs: Kundli Payments, Consultation Payments (with configurable commission % — GET/PATCH `/config/commission`), and Payable to Guruji (mark-paid + audit trail with revert-with-confirmation).
-- **Content & Language** page with 3 sub-tabs: Banners (User/Guruji, with reorder, toggle, delete, add), Notifications (User/Guruji separate, send + history), Languages (add/toggle) + Translations (add/edit/delete key/value pairs).
-- **All Gurujis** tab in Gurujis with search. Guruji Wallet now shows the bank details (bank name / holder / account / IFSC / UPI ID) uploaded during registration.
-- Backend now includes: audit_log for payout status changes; commission_pct configurable end-to-end; users + user_orders collections; schedules; banners with per-app scoping; notifications with `users`|`gurujis` audience isolation; languages + translations key-value system.
+### Payments & Payouts
+- Kundli Payments (search, filters, CSV/XLSX)
+- Consultation Payments (with commission split, editable commission %)
+- Payouts / Payable to Guruji (Mark Paid + audit, undo, CSV/XLSX)
+
+### Content & Notifications (was Content & Language — Language moved to Settings)
+- Banners (User + Guruji apps): create, reorder, toggle, delete
+- Notifications (Users + Gurujis): send + history, CSV/XLSX export
+- Language tab removed from Content (now in Settings).
+
+### Support & Help (NEW — was Support & Notifications, Notifications moved to Content)
+- **User Support** and **Guruji Support** kept fully separate.
+- Ticket list: sender name, phone, description, date/time, status, Reply + Close Chat
+- Chat dialog: full history, admin reply (auto-marks ticket In Progress), date/time on every message
+- Status flow: Open → In Progress → Closed (with audit fields)
+- Filters: search (name/phone/ID), status, date range, pagination
+- CSV/XLSX export
+
+### Settings (NEW)
+- **Language selector**: switches sidebar/header/page titles instantly (EN / HI / BN / TA). Persisted to localStorage.
+- **Earnings Calculator**: Total, GST%, Commission%, Extra Charges → Net Earnings with per-component breakdown.
+
+### Cross-cutting
+- Universal `ExportButtons` (XLSX + CSV), always exports the currently-filtered rows.
+- Pagination on Schedule, Shop products, Shop orders, Support tickets.
+- Data-testid attributes on all interactive elements for testing.
+- Custom lightweight i18n framework in `/app/frontend/src/lib/i18n.js` (dictionary-based, easy to extend).
+
+## Data Model additions
+- `support_tickets`: `{id, ticket_id, audience, sender_id/name/phone/photo, description, status, created_at, last_message_at, closed_at?}`
+- `ticket_messages`: `{id, ticket_id, author (sender|admin), author_name, text, at}`
+- `shop_products`: `{id, product_id, name, images[], price, sizes[], description, category, active, created_at}`
+- `product_categories`: `{id, name, description, created_at}`
+- `shop_orders`: `{id, order_id, customer_kind (user|guruji), customer_id/name/phone, product_id/name/image, quantity, unit_price, total_amount, size, payment_status, delivery_status, delivery_address, ordered_at, tracking_history[]}`
+- `coupons`: `{id, code, discount_type (percent|fixed), discount_value, min_order_amount?, max_discount?, start_date, expiry_date, usage_limit?, used_count, active, created_at}`
+
+## Key API endpoints added
+- `GET /api/support/tickets?audience=user|guruji&search&status&start_date&end_date&page&page_size`
+- `GET /api/support/tickets/{id}` → returns `{ticket, messages[]}`
+- `POST /api/support/tickets/{id}/reply` → admin message
+- `PATCH /api/support/tickets/{id}/status` → change to Open/In Progress/Closed
+- `GET /api/shop/categories`, `POST`, `DELETE /{id}`
+- `GET /api/shop/products`, `POST`, `PATCH /{id}`, `DELETE /{id}`
+- `GET /api/shop/orders` + `GET /api/shop/orders/{id}`
+- `GET /api/shop/coupons`, `POST`, `PATCH /{id}`, `DELETE /{id}`
+
+## Prioritised Backlog
+### P0
+- Consultation Reports full UI (`/api/consultations` already returns data)
+- Localise more strings (currently sidebar + page titles + Support/Shop shells switch; tables/labels still English)
+- Search bar in global top nav (currently a placeholder)
+
+### P1
+- Auth guard around admin panel (JWT or Emergent Google Auth)
+- Split `server.py` into `routes/*.py` modules — file now ~1900 lines
+- File-upload for product images (currently URL-based)
+
+### P2
+- Delivery status editor on Orders (currently read-only mock)
+- SSE/WebSocket push for new support tickets
+- Bulk actions (bulk close support tickets, bulk deactivate coupons, etc.)
+
+## Notes
+- All new data is seeded on startup — 12+17 support tickets, 9 products, 6 categories, 60 orders, 5 coupons.
+- Auth is not yet wired (per original spec). Test credentials file is intentionally empty.
+- Frontend uses `xlsx` (SheetJS) fully client-side for exports.

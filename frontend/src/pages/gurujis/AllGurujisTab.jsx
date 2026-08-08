@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import ExportButtons from "@/components/ExportButtons";
 import { MagnifyingGlass, Info, Star } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -30,9 +31,22 @@ const AllGurujisTab = ({ onOpenProfile }) => {
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs mr-2">{rows.length} approved</span>
           Every approved guruji available for consultations.
         </div>
-        <div className="flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-secondary/60 w-full md:w-80">
-          <MagnifyingGlass size={16} className="text-muted-foreground" />
-          <input data-testid="all-gurujis-search" placeholder="Search by name…" value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent outline-none text-sm flex-1 placeholder:text-muted-foreground" />
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-secondary/60 w-full md:w-80">
+            <MagnifyingGlass size={16} className="text-muted-foreground" />
+            <input data-testid="all-gurujis-search" placeholder="Search by name or phone…" value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent outline-none text-sm flex-1 placeholder:text-muted-foreground" />
+          </div>
+          <ExportButtons
+            getRows={() => rows.map((g) => ({
+              "Name": g.name, "Phone": g.phone, "Specialty": g.specialty,
+              "Rating": g.avg_rating || 0, "Reviews": g.review_count || 0,
+              "Consultations": g.total_consultations || 0,
+              "Earnings (INR)": g.total_earnings || 0,
+            }))}
+            filenameBase="gurujis"
+            sheetName="Gurujis"
+            testIdPrefix="gurujis-export"
+          />
         </div>
       </div>
 
