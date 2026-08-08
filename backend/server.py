@@ -66,10 +66,10 @@ UNSPLASH = {
     "female4": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "aadhaar": "https://images.unsplash.com/photo-1554224155-6726b3ff858f?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
     "cert":    "https://images.unsplash.com/photo-1606326608606-aa0b62935f2b?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
-    "product1":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
-    "product2":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
-    "product3":"https://images.unsplash.com/photo-1610488294211-46e5f70b0223?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
-    "product4":"https://images.unsplash.com/photo-1610488294211-46e5f70b0223?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
+    "product1":"https://picsum.photos/seed/mala/400/400",
+    "product2":"https://picsum.photos/seed/yantra/400/400",
+    "product3":"https://picsum.photos/seed/gems/400/400",
+    "product4":"https://picsum.photos/seed/vedic/400/400",
     "user1":   "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
     "user2":   "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
     "user3":   "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
@@ -700,7 +700,7 @@ BANK_NAMES = ["HDFC Bank","ICICI Bank","State Bank of India","Axis Bank","Kotak 
 BANNER_SEED_USER = [
     {"title": "Live Consultations 24/7", "subtitle": "Speak to a Guruji instantly", "image": "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1200", "cta": "Talk Now", "link": "app://consult"},
     {"title": "Free Kundli Match",       "subtitle": "Check compatibility today", "image": "https://images.unsplash.com/photo-1608889825205-eebdb9fc5806?w=1200", "cta": "Match Now", "link": "app://kundli/matching"},
-    {"title": "Rudraksha Sale — 30% off","subtitle": "Authentic 108-bead malas",   "image": "https://images.unsplash.com/photo-1602928321679-560bb453f190?w=1200", "cta": "Shop", "link": "app://shop"},
+    {"title": "Rudraksha Sale — 30% off","subtitle": "Authentic 108-bead malas",   "image": "https://picsum.photos/seed/rudraksha-sale/1200/400", "cta": "Shop", "link": "app://shop"},
 ]
 BANNER_SEED_GURUJI = [
     {"title": "Payout Runs Every Friday", "subtitle": "See your wallet for details", "image": "https://images.unsplash.com/photo-1553729459-efe14ef6055d?w=1200", "cta": "View Wallet", "link": "gapp://wallet"},
@@ -1646,10 +1646,42 @@ async def _seed_shop():
             })
 
 
+async def _migrate_broken_images():
+    """Idempotent: replace any known-broken Unsplash image URLs that were seeded
+    into shop_products and banners in prior runs with the current working ones.
+    Runs on every startup — safe because it only rewrites the exact broken URLs.
+    """
+    broken_to_new = {
+        # old product1 -- Unsplash 404
+        "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?crop=entropy&cs=srgb&fm=jpg&q=80&w=300": UNSPLASH["product1"],
+        # old product3 -- now Unsplash 404
+        "https://images.unsplash.com/photo-1610488294211-46e5f70b0223?crop=entropy&cs=srgb&fm=jpg&q=80&w=300": UNSPLASH["product3"],
+        # old product4 -- Unsplash 404
+        "https://images.unsplash.com/photo-1571079570759-18c87ec8f2b8?crop=entropy&cs=srgb&fm=jpg&q=80&w=300": UNSPLASH["product4"],
+        # old Rudraksha banner -- Unsplash 404
+        "https://images.unsplash.com/photo-1620065692460-f16a7ac9f8f1?w=1200":                                    "https://picsum.photos/seed/rudraksha-sale/1200/400",
+        # transient intermediate URLs (in case they got persisted between deploys)
+        "https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300":     UNSPLASH["product1"],
+        "https://images.unsplash.com/photo-1602928321679-560bb453f190?w=1200":                                    "https://picsum.photos/seed/rudraksha-sale/1200/400",
+    }
+    # shop products (images is an array of strings)
+    async for p in db.shop_products.find({}, {"id": 1, "images": 1}):
+        imgs = p.get("images") or []
+        new_imgs = [broken_to_new.get(u, u) for u in imgs]
+        if new_imgs != imgs:
+            await db.shop_products.update_one({"id": p["id"]}, {"$set": {"images": new_imgs}})
+    # banners are all in a single `banners` collection with an `app` discriminator
+    async for b in db.banners.find({}, {"id": 1, "image": 1}):
+        new_url = broken_to_new.get(b.get("image"))
+        if new_url:
+            await db.banners.update_one({"id": b["id"]}, {"$set": {"image": new_url}})
+
+
 @app.on_event("startup")
 async def on_startup_support_shop():
     await _seed_support()
     await _seed_shop()
+    await _migrate_broken_images()
 
 
 # ==================== SUPPORT ENDPOINTS ====================
