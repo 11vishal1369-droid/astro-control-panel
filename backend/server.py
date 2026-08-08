@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import re
 import uuid
 import logging
 from pathlib import Path
@@ -65,10 +66,10 @@ UNSPLASH = {
     "female4": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?crop=entropy&cs=srgb&fm=jpg&q=80&w=400",
     "aadhaar": "https://images.unsplash.com/photo-1554224155-6726b3ff858f?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
     "cert":    "https://images.unsplash.com/photo-1606326608606-aa0b62935f2b?crop=entropy&cs=srgb&fm=jpg&q=80&w=600",
-    "product1":"https://images.unsplash.com/photo-1518709268805-4e9042af9f23?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
+    "product1":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
     "product2":"https://images.unsplash.com/photo-1602928321679-560bb453f190?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
     "product3":"https://images.unsplash.com/photo-1610488294211-46e5f70b0223?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
-    "product4":"https://images.unsplash.com/photo-1571079570759-18c87ec8f2b8?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
+    "product4":"https://images.unsplash.com/photo-1610488294211-46e5f70b0223?crop=entropy&cs=srgb&fm=jpg&q=80&w=300",
     "user1":   "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
     "user2":   "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
     "user3":   "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?crop=entropy&cs=srgb&fm=jpg&q=80&w=100",
@@ -547,7 +548,7 @@ async def list_blacklisted():
 async def list_gurujis(search: Optional[str] = Query(None)):
     q = {"status": "approved"}
     if search:
-        q["name"] = {"$regex": search, "$options": "i"}
+        q["name"] = {"$regex": re.escape(search), "$options": "i"}
     rows = await db.gurujis.find(q, {"_id": 0}).sort("name", 1).to_list(1000)
     # attach aggregates
     for r in rows:
@@ -699,7 +700,7 @@ BANK_NAMES = ["HDFC Bank","ICICI Bank","State Bank of India","Axis Bank","Kotak 
 BANNER_SEED_USER = [
     {"title": "Live Consultations 24/7", "subtitle": "Speak to a Guruji instantly", "image": "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1200", "cta": "Talk Now", "link": "app://consult"},
     {"title": "Free Kundli Match",       "subtitle": "Check compatibility today", "image": "https://images.unsplash.com/photo-1608889825205-eebdb9fc5806?w=1200", "cta": "Match Now", "link": "app://kundli/matching"},
-    {"title": "Rudraksha Sale — 30% off","subtitle": "Authentic 108-bead malas",   "image": "https://images.unsplash.com/photo-1620065692460-f16a7ac9f8f1?w=1200", "cta": "Shop", "link": "app://shop"},
+    {"title": "Rudraksha Sale — 30% off","subtitle": "Authentic 108-bead malas",   "image": "https://images.unsplash.com/photo-1602928321679-560bb453f190?w=1200", "cta": "Shop", "link": "app://shop"},
 ]
 BANNER_SEED_GURUJI = [
     {"title": "Payout Runs Every Friday", "subtitle": "See your wallet for details", "image": "https://images.unsplash.com/photo-1553729459-efe14ef6055d?w=1200", "cta": "View Wallet", "link": "gapp://wallet"},
@@ -925,8 +926,8 @@ async def list_users(search: Optional[str] = Query(None),
     s, e = _validate_range(start_date, end_date)
     q = {}
     if search:
-        q["$or"] = [{"name": {"$regex": search, "$options": "i"}},
-                    {"phone": {"$regex": search}}]
+        q["$or"] = [{"name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"phone": {"$regex": re.escape(search)}}]
     q.update(_date_query("registered_at", s, e))
     rows = await db.users.find(q, {"_id": 0}).sort("registered_at", -1).to_list(1000)
     return {"items": rows, "total": len(rows)}
@@ -1017,8 +1018,8 @@ async def list_kundlis(search: Optional[str] = Query(None),
     if kundli_type in ("kundli", "matching"):
         q["type"] = kundli_type
     if search:
-        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
-                    {"user_phone": {"$regex": search}}]
+        q["$or"] = [{"user_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"user_phone": {"$regex": re.escape(search)}}]
     q.update(_date_query("created_at", s, e))
     rows = await db.kundlis.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return {"items": rows, "total": len(rows)}
@@ -1048,8 +1049,8 @@ async def list_schedules(search: Optional[str] = Query(None),
     if status and status != "all":
         q["status"] = status
     if search:
-        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
-                    {"guruji_name": {"$regex": search, "$options": "i"}}]
+        q["$or"] = [{"user_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"guruji_name": {"$regex": re.escape(search), "$options": "i"}}]
     q.update(_date_query("scheduled_at", s, e))
     sort_map = {"date_desc": ("scheduled_at", -1), "date_asc": ("scheduled_at", 1),
                 "user":     ("user_name", 1), "guruji":   ("guruji_name", 1)}
@@ -1069,9 +1070,9 @@ async def kundli_payments(search: Optional[str] = Query(None),
     if kundli_type in ("kundli", "matching"):
         q["kundli_type"] = kundli_type
     if search:
-        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
-                    {"user_phone": {"$regex": search}},
-                    {"payment_id": {"$regex": search, "$options": "i"}}]
+        q["$or"] = [{"user_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"user_phone": {"$regex": re.escape(search)}},
+                    {"payment_id": {"$regex": re.escape(search), "$options": "i"}}]
     q.update(_date_query("created_at", s, e))
     rows = await db.kundli_payments.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
     totals = {"total": len(rows), "amount": sum(r["amount"] for r in rows if r["payment_status"] == "success")}
@@ -1089,10 +1090,10 @@ async def consultation_payments(search: Optional[str] = Query(None),
     if type != "all":
         q["type"] = type
     if search:
-        q["$or"] = [{"user_name": {"$regex": search, "$options": "i"}},
-                    {"user_phone": {"$regex": search}},
-                    {"guruji_name": {"$regex": search, "$options": "i"}},
-                    {"consult_id": {"$regex": search, "$options": "i"}}]
+        q["$or"] = [{"user_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"user_phone": {"$regex": re.escape(search)}},
+                    {"guruji_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"consult_id": {"$regex": re.escape(search), "$options": "i"}}]
     q.update(_date_query("started_at", s, e))
     rows_raw = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)
     rows = []
@@ -1129,10 +1130,10 @@ async def list_payouts(search: Optional[str] = Query(None),
     elif payout_status == "unpaid":
         q["paid"] = False
     if search:
-        q["$or"] = [{"guruji_name": {"$regex": search, "$options": "i"}},
-                    {"user_name": {"$regex": search, "$options": "i"}},
-                    {"payout_id": {"$regex": search, "$options": "i"}},
-                    {"guruji_phone_snapshot": {"$regex": search}}]
+        q["$or"] = [{"guruji_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"user_name": {"$regex": re.escape(search), "$options": "i"}},
+                    {"payout_id": {"$regex": re.escape(search), "$options": "i"}},
+                    {"guruji_phone_snapshot": {"$regex": re.escape(search)}}]
     q.update(_date_query("started_at", s, e))
     rows_raw = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)
     rows = []
@@ -1660,7 +1661,7 @@ async def list_tickets(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(25, ge=5, le=200),
+    page_size: int = Query(25, ge=5, le=1000),
 ):
     s, e = _validate_range(start_date, end_date)
     q = {"audience": audience}
@@ -1668,9 +1669,9 @@ async def list_tickets(
         q["status"] = status
     if search:
         q["$or"] = [
-            {"sender_name": {"$regex": search, "$options": "i"}},
-            {"sender_phone": {"$regex": search}},
-            {"ticket_id": {"$regex": search, "$options": "i"}},
+            {"sender_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"sender_phone": {"$regex": re.escape(search)}},
+            {"ticket_id": {"$regex": re.escape(search), "$options": "i"}},
         ]
     q.update(_date_query("created_at", s, e))
     total = await db.support_tickets.count_documents(q)
@@ -1797,14 +1798,14 @@ async def list_products(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(25, ge=5, le=200),
+    page_size: int = Query(25, ge=5, le=1000),
 ):
     s, e = _validate_range(start_date, end_date)
     q = {}
     if category and category != "all":
         q["category"] = category
     if search:
-        q["name"] = {"$regex": search, "$options": "i"}
+        q["name"] = {"$regex": re.escape(search), "$options": "i"}
     q.update(_date_query("created_at", s, e))
     total = await db.shop_products.count_documents(q)
     rows = await db.shop_products.find(q, {"_id": 0}).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
@@ -1828,10 +1829,21 @@ async def create_product(body: ProductBody):
     # verify category exists
     if not await db.product_categories.find_one({"name": body.category}):
         raise HTTPException(status_code=422, detail="Category does not exist")
-    seq = await db.shop_products.count_documents({})
+    # atomic counter — deleting a product does NOT recycle IDs
+    counter = await db.counters.find_one_and_update(
+        {"_id": "shop_product_seq"},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=True,
+    ) or {"seq": 1}
+    seq = int(counter.get("seq", 1))
+    # ensure we start above the seeded PRD-1001..1009 range
+    if seq < 1010:
+        seq = 1010
+        await db.counters.update_one({"_id": "shop_product_seq"}, {"$set": {"seq": seq}}, upsert=True)
     doc = {
         "id": str(uuid.uuid4()),
-        "product_id": f"PRD-{1000 + seq + 1}",
+        "product_id": f"PRD-{seq}",
         "created_at": datetime.now(timezone.utc).isoformat(),
         **body.model_dump(),
     }
@@ -1879,7 +1891,7 @@ async def list_shop_orders(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(25, ge=5, le=200),
+    page_size: int = Query(25, ge=5, le=1000),
 ):
     s, e = _validate_range(start_date, end_date)
     q = {}
@@ -1891,11 +1903,11 @@ async def list_shop_orders(
         q["delivery_status"] = delivery_status
     if search:
         q["$or"] = [
-            {"customer_name": {"$regex": search, "$options": "i"}},
-            {"customer_phone": {"$regex": search}},
-            {"order_id": {"$regex": search, "$options": "i"}},
-            {"product_name": {"$regex": search, "$options": "i"}},
-            {"product_id": {"$regex": search, "$options": "i"}},
+            {"customer_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"customer_phone": {"$regex": re.escape(search)}},
+            {"order_id": {"$regex": re.escape(search), "$options": "i"}},
+            {"product_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"product_id": {"$regex": re.escape(search), "$options": "i"}},
         ]
     q.update(_date_query("ordered_at", s, e))
     total = await db.shop_orders.count_documents(q)

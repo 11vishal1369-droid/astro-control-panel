@@ -55,20 +55,29 @@ const OrdersTab = () => {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const buildExportRows = () => rows.map((o) => ({
-    "Order ID": o.order_id,
-    "Customer": o.customer_name,
-    "Customer Type": o.customer_kind === "user" ? "User" : "Guruji",
-    "Phone": o.customer_phone,
-    "Product": o.product_name,
-    "Product ID": o.product_id,
-    "Quantity": o.quantity,
-    "Total (INR)": o.total_amount,
-    "Payment": o.payment_status,
-    "Delivery": o.delivery_status,
-    "Address": o.delivery_address,
-    "Ordered At": format(new Date(o.ordered_at), "yyyy-MM-dd HH:mm"),
-  }));
+  const buildExportRows = async () => {
+    const params = {
+      ...resolveRangeParams(filter),
+      customer_kind: customerKind, payment_status: paymentStatus, delivery_status: deliveryStatus,
+      page: 1, page_size: 1000,
+    };
+    if (search) params.search = search;
+    const r = await axios.get(`${API}/shop/orders`, { params });
+    return (r.data.items || []).map((o) => ({
+      "Order ID": o.order_id,
+      "Customer": o.customer_name,
+      "Customer Type": o.customer_kind === "user" ? "User" : "Guruji",
+      "Phone": o.customer_phone,
+      "Product": o.product_name,
+      "Product ID": o.product_id,
+      "Quantity": o.quantity,
+      "Total (INR)": o.total_amount,
+      "Payment": o.payment_status,
+      "Delivery": o.delivery_status,
+      "Address": o.delivery_address,
+      "Ordered At": format(new Date(o.ordered_at), "yyyy-MM-dd HH:mm"),
+    }));
+  };
 
   return (
     <div className="space-y-4" data-testid="orders-tab">

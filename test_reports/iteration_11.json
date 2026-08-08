@@ -1,0 +1,49 @@
+{
+  "summary": "Focused retest completed against the public preview URL. All 81 serial backend checks passed, including literal +91/( /[ searches, monotonic product IDs, Support reply/close, and the existing Dashboard/Users/Gurujis/Schedule/Payments/Payouts regressions. CSV/XLSX exports now include all API-matched rows. The image fix is incomplete: 4 of 9 product images and the Rudraksha Sale banner still fail to render.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Shop Products / Content Banners",
+        "issue": "Four of nine product images still have naturalWidth=0, and the 'Rudraksha Sale — 30% off' banner still has naturalWidth=0. The failing Unsplash URLs return HTTP 404.",
+        "selector": "[data-testid='products-tab'] tbody img; [data-testid='banner-list-user'] img",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_support_shop.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results_iteration11_final.xml"
+  ],
+  "action_items": [
+    "Replace every remaining 404 product image URL, including photo-1610488294211-46e5f70b0223 and persisted photo-1571079570759-18c87ec8f2b8.",
+    "Migrate/update existing shop_products and banners documents; changing seed constants does not update an already-seeded database. Replace the persisted Rudraksha banner URL photo-1620065692460-f16a7ac9f8f1."
+  ],
+  "critical_code_review_comments": [
+    "The image constants were changed, but _seed_shop/_seed_extras only populate empty collections, so deployed seeded records retain old broken URLs. Add an idempotent migration/upsert for known seeded IDs/titles.",
+    "The current server.py product3/product4 URL photo-1610488294211-46e5f70b0223 itself returns 404, so a database reseed alone would still leave affected product images broken.",
+    "The initial product counter bootstrap performs an atomic increment but then separately sets seq=1010 when below range; on a brand-new database, concurrent first creates can race during bootstrap. Initialize the counter during startup/migration and enforce a unique index on product_id."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_support_shop.py",
+    "/app/test_reports/pytest/pytest_results_iteration11_full.xml",
+    "/app/test_reports/pytest/pytest_results_iteration11_focused.xml",
+    "/app/test_reports/pytest/pytest_results_iteration11_final.xml",
+    "/app/test_reports/iteration_11.json"
+  ],
+  "success_rate": {
+    "backend": "100% (81/81 serial checks passed)",
+    "frontend": "All requested fixed flows passed except image rendering; exports, phone search, and Support chat/close passed"
+  },
+  "seed_data_creation": "Created one isolated TEST_UI Support ticket for the browser reply/close flow and removed it. Product ID test records were also cleaned up. Final state verified: 0 TEST UI tickets, 8 pending Gurujis, 10 approved Gurujis, and 9 products.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Serial suite is green at 81/81. Verified export row counts: Orders CSV/XLSX 60/60, Products CSV/XLSX 9/9, Support user CSV/XLSX 13/13 while the temporary ticket existed. Support and Orders +91 UI searches work. Only the seeded image defect remains.",
+  "rca_of_the_issue": "The prior search, export, and product-ID defects are fixed. Image failure persists for two reasons: several configured Unsplash asset IDs return 404, and the idempotent seed functions skip non-empty collections, so changing constants does not migrate existing shop_products/banners documents. Browser reproduction: open /shop and inspect product table images (4 naturalWidth=0), then /content > Banners and inspect the Rudraksha Sale image (naturalWidth=0)."
+}

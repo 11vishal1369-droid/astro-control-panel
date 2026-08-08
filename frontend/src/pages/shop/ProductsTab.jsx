@@ -111,15 +111,20 @@ const ProductsTab = () => {
     }
   };
 
-  const exportRowsBuild = () => products.map((p) => ({
-    "Product ID": p.product_id,
-    "Name": p.name,
-    "Category": p.category,
-    "Price (INR)": p.price,
-    "Sizes": (p.sizes || []).join(", "),
-    "Active": p.active ? "Yes" : "No",
-    "Created": format(new Date(p.created_at), "yyyy-MM-dd"),
-  }));
+  const exportRowsBuild = async () => {
+    const params = { ...resolveRangeParams(filter), category, page: 1, page_size: 1000 };
+    if (search) params.search = search;
+    const r = await axios.get(`${API}/shop/products`, { params });
+    return (r.data.items || []).map((p) => ({
+      "Product ID": p.product_id,
+      "Name": p.name,
+      "Category": p.category,
+      "Price (INR)": p.price,
+      "Sizes": (p.sizes || []).join(", "),
+      "Active": p.active ? "Yes" : "No",
+      "Created": format(new Date(p.created_at), "yyyy-MM-dd"),
+    }));
+  };
 
   return (
     <div className="space-y-4" data-testid="products-tab">

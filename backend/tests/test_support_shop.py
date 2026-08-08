@@ -114,6 +114,22 @@ class TestSupportTickets:
         assert data["items"] and any(row["id"] == source["id"] for row in data["items"])
         assert all(term.lower() in " ".join([row["sender_name"], row["sender_phone"], row["ticket_id"]]).lower() for row in data["items"])
 
+    @pytest.mark.parametrize("term", ["+91", "(", "["])
+    def test_support_search_escapes_regex_metacharacters(self, api_client, term):
+        response = api(
+            api_client,
+            "GET",
+            "/support/tickets",
+            params={"audience": "user", "search": term, "page_size": 1000},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["page"] == 1 and data["page_size"] == 1000
+        assert data["total"] == len(data["items"])
+        if term == "+91":
+            assert data["items"], "Seeded +91 phone search should return matching support tickets"
+            assert all("+91" in row["sender_phone"] for row in data["items"])
+
     def test_status_and_inclusive_date_filters(self, api_client):
         source = api(api_client, "GET", "/support/tickets", params={"audience": "guruji", "page_size": 200}).json()["items"][0]
         day = source["created_at"][:10]
@@ -253,7 +269,7 @@ class TestShopProducts:
             if product_id:
                 api(api_client, "DELETE", f"/shop/products/{product_id}")
 
-    def test_generated_product_ids_remain_unique_after_deletion(self, api_client):
+    def test_generated_product_ids_remain_unique_after_deletion(self, api_client, mongo_db):
         category = api(api_client, "GET", "/shop/categories").json()["items"][0]["name"]
         created_ids = []
         payload = {"images": [], "price": 10, "sizes": [], "description": "TEST ID uniqueness", "category": category, "active": True}
@@ -262,6 +278,10 @@ class TestShopProducts:
             second = api(api_client, "POST", "/shop/products", json={**payload, "name": f"TEST ID B {uuid.uuid4().hex[:6]}"})
             assert first.status_code == second.status_code == 200
             created_ids.extend([first.json()["id"], second.json()["id"]])
+            first_number = int(first.json()["product_id"].removeprefix("PRD-"))
+            second_number = int(second.json()["product_id"].removeprefix("PRD-"))
+            assert first_number >= 1010
+            assert second_number > first_number
             assert first.json()["product_id"] != second.json()["product_id"]
 
             assert api(api_client, "DELETE", f"/shop/products/{created_ids[0]}").status_code == 200
@@ -269,7 +289,11 @@ class TestShopProducts:
             third = api(api_client, "POST", "/shop/products", json={**payload, "name": f"TEST ID C {uuid.uuid4().hex[:6]}"})
             assert third.status_code == 200
             created_ids.append(third.json()["id"])
+            third_number = int(third.json()["product_id"].removeprefix("PRD-"))
+            assert third_number > second_number
             assert third.json()["product_id"] != second.json()["product_id"], "Deleting a product caused reuse of an existing product_id"
+            counter = mongo_db.counters.find_one({"_id": "shop_product_seq"})
+            assert counter and counter["seq"] >= third_number
         finally:
             for product_id in created_ids:
                 api(api_client, "DELETE", f"/shop/products/{product_id}")
@@ -287,6 +311,17 @@ class TestShopOrders:
         rows = response.json()["items"]
         assert rows and source["id"] in {row["id"] for row in rows}
         assert all(term.lower() in " ".join(str(row[k]) for k in ("customer_name", "customer_phone", "order_id", "product_name", "product_id")).lower() for row in rows)
+
+    @pytest.mark.parametrize("term", ["+91", "(", "["])
+    def test_order_search_escapes_regex_metacharacters(self, api_client, term):
+        response = api(api_client, "GET", "/shop/orders", params={"search": term, "page_size": 1000})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["page"] == 1 and data["page_size"] == 1000
+        assert data["total"] == len(data["items"])
+        if term == "+91":
+            assert data["items"], "Seeded +91 phone search should return matching orders"
+            assert all("+91" in row["customer_phone"] for row in data["items"])
 
     def test_combined_filters_pagination_and_order_detail(self, api_client):
         source = api(api_client, "GET", "/shop/orders", params={"page_size": 200}).json()["items"][0]

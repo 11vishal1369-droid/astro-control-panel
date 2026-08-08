@@ -49,15 +49,20 @@ const SupportList = ({ audience }) => {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const buildExportRows = () => rows.map((r) => ({
-    "Ticket ID": r.ticket_id,
-    "Name": r.sender_name,
-    "Phone": r.sender_phone,
-    "Description": r.description,
-    "Status": r.status,
-    "Created": format(new Date(r.created_at), "yyyy-MM-dd HH:mm"),
-    "Last Message": format(new Date(r.last_message_at), "yyyy-MM-dd HH:mm"),
-  }));
+  const buildExportRows = async () => {
+    const params = { audience, ...resolveRangeParams(filter), status, page: 1, page_size: 1000 };
+    if (search) params.search = search;
+    const r = await axios.get(`${API}/support/tickets`, { params });
+    return (r.data.items || []).map((row) => ({
+      "Ticket ID": row.ticket_id,
+      "Name": row.sender_name,
+      "Phone": row.sender_phone,
+      "Description": row.description,
+      "Status": row.status,
+      "Created": format(new Date(row.created_at), "yyyy-MM-dd HH:mm"),
+      "Last Message": format(new Date(row.last_message_at), "yyyy-MM-dd HH:mm"),
+    }));
+  };
 
   const doCloseChat = async (id) => {
     await axios.patch(`${API}/support/tickets/${id}/status`, { status: "Closed" });
