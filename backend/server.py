@@ -2021,6 +2021,19 @@ async def delete_coupon(coupon_id: str):
     return {"ok": True}
 
 
+# ==================== FIREBASE ROUTER ====================
+# Mounted BEFORE api_router so any overlapping paths (e.g. /api/dashboard,
+# /api/users) are served by the Firestore-backed handlers first. The old
+# MongoDB routes only handle paths the Firebase router doesn't define.
+try:
+    from firebase_router import fb_router  # noqa: E402
+    from firebase_service import init_firebase  # noqa: E402
+    init_firebase()
+    app.include_router(fb_router)
+    logging.getLogger(__name__).info("Firebase router mounted")
+except Exception as _fb_err:  # pragma: no cover - startup diagnostic
+    logging.getLogger(__name__).error("Firebase router NOT mounted: %s", _fb_err)
+
 app.include_router(api_router)
 
 

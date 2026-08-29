@@ -87,3 +87,8 @@ frontend/node_modules/.cache/default-development/3.pack
 frontend/node_modules/.cache/default-development/8.pack
 frontend/node_modules/.cache/default-development/9.pack
 frontend/node_modules/.cache/default-development/7.pack
+
+# Firebase
+backend/firebase-service-account.json
+firebase-service-account.json
+frontend/node_modules/.cache/default-development/0.pack
