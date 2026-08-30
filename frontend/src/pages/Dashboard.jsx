@@ -91,7 +91,7 @@ const Dashboard = () => {
                 key={k.key}
                 label={k.label}
                 value={displayValue}
-                icon={<Icon size={16} weight="duotone" className="text-primary" />}
+                icon={Icon}
                 testId={`kpi-${k.key}`}
               />
             );
