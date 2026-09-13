@@ -41,13 +41,20 @@ const OrdersTab = () => {
   useEffect(() => {
     const params = {
       ...resolveRangeParams(filter),
-      customer_kind: customerKind, payment_status: paymentStatus, delivery_status: deliveryStatus,
+      status: deliveryStatus !== "all" ? deliveryStatus : undefined,
       page, page_size: PAGE_SIZE,
     };
     if (search) params.search = search;
     const t = setTimeout(() => {
-      axios.get(`${API}/shop/orders`, { params })
-        .then((r) => { setRows(r.data.items); setTotal(r.data.total); })
+      axios.get(`${API}/fb/orders`, { params })
+        .then((r) => {
+          let items = r.data.items || [];
+          // client-side extras — customer kind / payment status filters
+          if (customerKind !== "all") items = items.filter(o => (o.customer_kind || o.customerKind) === customerKind);
+          if (paymentStatus !== "all") items = items.filter(o => (o.payment_status || o.paymentStatus) === paymentStatus);
+          setRows(items);
+          setTotal(r.data.total || items.length);
+        })
         .catch(() => toast.error("Failed to load orders"));
     }, 200);
     return () => clearTimeout(t);
@@ -58,24 +65,27 @@ const OrdersTab = () => {
   const buildExportRows = async () => {
     const params = {
       ...resolveRangeParams(filter),
-      customer_kind: customerKind, payment_status: paymentStatus, delivery_status: deliveryStatus,
+      status: deliveryStatus !== "all" ? deliveryStatus : undefined,
       page: 1, page_size: 1000,
     };
     if (search) params.search = search;
-    const r = await axios.get(`${API}/shop/orders`, { params });
-    return (r.data.items || []).map((o) => ({
-      "Order ID": o.order_id,
-      "Customer": o.customer_name,
-      "Customer Type": o.customer_kind === "user" ? "User" : "Guruji",
-      "Phone": o.customer_phone,
-      "Product": o.product_name,
-      "Product ID": o.product_id,
-      "Quantity": o.quantity,
-      "Total (INR)": o.total_amount,
-      "Payment": o.payment_status,
-      "Delivery": o.delivery_status,
-      "Address": o.delivery_address,
-      "Ordered At": format(new Date(o.ordered_at), "yyyy-MM-dd HH:mm"),
+    const r = await axios.get(`${API}/fb/orders`, { params });
+    let items = r.data.items || [];
+    if (customerKind !== "all") items = items.filter(o => (o.customer_kind || o.customerKind) === customerKind);
+    if (paymentStatus !== "all") items = items.filter(o => (o.payment_status || o.paymentStatus) === paymentStatus);
+    return items.map((o) => ({
+      "Order ID": o.order_id || o.orderId || o.id,
+      "Customer": o.customer_name || o.customerName || "",
+      "Customer Type": (o.customer_kind || o.customerKind) === "guruji" ? "Guruji" : "User",
+      "Phone": o.customer_phone || o.customerPhone || "",
+      "Product": o.product_name || o.productName || "",
+      "Product ID": o.product_id || o.productId || "",
+      "Quantity": o.quantity ?? "",
+      "Total (INR)": o.total_amount ?? o.totalAmount ?? "",
+      "Payment": o.payment_status || o.paymentStatus || "",
+      "Delivery": o.delivery_status || o.deliveryStatus || "",
+      "Address": o.delivery_address || o.deliveryAddress || "",
+      "Ordered At": (() => { try { return format(new Date(o.ordered_at || o.orderedAt || o.createdAt), "yyyy-MM-dd HH:mm"); } catch { return ""; } })(),
     }));
   };
 

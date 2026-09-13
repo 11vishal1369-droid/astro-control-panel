@@ -1,0 +1,41 @@
+{
+  "summary": "Iteration 13 — full regression of the dummy-data admin panel (backend + frontend). Backend: 21/21 pytest checks pass against public preview URL — /api/fb/health connected, /api/fb/users auth-gated (401 no-token / 401 bad-token), Firebase sign-in with admin.test@expertkundli.app succeeds and returns admin:true id-token, and every /api/fb/* list endpoint returns exactly the expected dummy volume (users=48, gurujis=18, sessions=84, orders=46, products=24, wallet-transactions=60, support=18, notifications=14). /api/dashboard returns full KPI payload (earnings=32395.0, demo_data=true, empty_state=false). Search filter (?search=Aarav) and status filter (?status=delivered) on /api/fb/* work correctly. Legacy Mongo endpoints (/api/schedules, /api/payments/kundlis, /api/payments/consultations, /api/payouts, /api/shop/products, /api/shop/orders, /api/shop/coupons) all return non-empty seeded data with no auth. Frontend: login succeeds and lands on /dashboard; every KPI card populates with the correct value (48/18/84/46/24/60/18/14 and ₹32.4K earnings), no amber empty-state banner, 'Last refreshed' timestamp populates. Users page lists dummy users with names/phones/+91 numbers, search 'Aarav' filters correctly. Gurujis page has All / New Registration / Blacklisted tabs functioning. Shop, Content & Notifications, Support & Help, Schedule, Payments (Kundli/Consultation/Payout tabs) and Settings pages all load and render seeded content. Firestore untouched — /api/fb/users returns ids of the form 'dummy-user-034', proving the fallback path (which never writes) is being used. Zero page-error, zero console error captured across the full session.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_dummy_data_iteration13.py",
+    "/app/test_reports/pytest/pytest_iteration13.xml"
+  ],
+  "action_items": [
+    "Optional: /app/memory/test_credentials.md does NOT list the admin.test@expertkundli.app / TestAdmin#2026 credentials that the review-request references. Consider adding this test-only admin (or the working expertkundlireader admin password) to the credentials doc so future testing agents don't have to derive it from environment variables.",
+    "Optional: on very first render of /dashboard, React StrictMode fires the fetch twice which delays visible data population by ~4–6 s on a cold session. Not a bug, just user-perceived latency. If you want to avoid the double-fetch, guard the useEffect with an AbortController or a ref."
+  ],
+  "critical_code_review_comments": [
+    "Dashboard.jsx correctly consumes /api/dashboard payload — KPI values, empty_state flag, and generated_at all rendered as expected.",
+    "firebase_router.list_with_filters + get_dummy_docs fallback works exactly as documented: dummy IDs are prefixed 'dummy-…', so it is trivially provable from any API response that Firestore has not been written to.",
+    "api.js interceptor attaches Firebase ID token on every request; 401 handler forces sign-out — safe.",
+    "/api/auth/verify is POST-only and the frontend POSTs it correctly; GET/HEAD return 405 as expected."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_dummy_data_iteration13.py",
+    "/app/test_reports/pytest/pytest_iteration13.xml",
+    "/app/test_reports/iteration_13.json"
+  ],
+  "success_rate": {
+    "backend": "100% (21/21)",
+    "frontend": "100% (9/9 routes: dashboard, users, gurujis, shop, content, support, schedule, payments, settings)"
+  },
+  "test_credentials": "admin.test@expertkundli.app / TestAdmin#2026 — verified working via Firebase REST signInWithPassword; returns admin:true custom claim.",
+  "seed_data_creation": "None. All data returned is the deterministic dummy fallback from /app/backend/dummy_data.py + the legacy Mongo seed created by server.py startup hooks.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Reusable pytest suite: /app/backend/tests/test_dummy_data_iteration13.py — obtains a Firebase admin id-token via identitytoolkit REST (API key hardcoded from frontend/.env) and asserts exact dummy counts on every /api/fb/* endpoint plus the /api/dashboard aggregator. When Firestore later has real docs, expected counts will need to be updated (dummy fallback disappears automatically). Dashboard renders correctly but StrictMode double-fetches — allow >= 6 s dwell time before asserting KPI text on the frontend.",
+  "rca_of_the_issue": "No new bug. Earlier iteration_12 note about an unauthenticated /api/auth/bootstrap-admin endpoint remains valid but is out of scope for this iteration."
+}

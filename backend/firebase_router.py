@@ -1,26 +1,30 @@
 """
 Firebase-backed API router. Replaces the old MongoDB reads with real Firestore
-queries. Kept intentionally close to the existing response shape (each endpoint
-returns `{items, total, page, page_size}` — the same envelope the frontend already
-consumes). Fields on each item are the raw Firestore document fields (plus `id`).
+queries. Returns raw Firestore document fields (plus `id`) so no field mapping
+is imposed on the mobile-app team.
 
-Auth model:
-  - `/auth/verify` and `/auth/bootstrap-admin` are unauthenticated at the route
-    level but validate tokens internally.
-  - Every other route requires a valid Firebase ID token WITH `admin: true`
-    custom claim (via `require_admin`).
+Every list endpoint accepts:
+  - `search` — case-insensitive substring match on common name/phone/id fields
+  - `status` — case-insensitive equality on the `status`/`state` field
+  - `start_date` / `end_date` — ISO date filter against common timestamp fields
+  - `page` / `page_size` — client-side pagination
+
+Firestore has no native full-text search, so we fetch and filter in memory.
+This is fine while collections are small; when they grow past ~10k rows we
+should switch to explicit indexed queries and cursor pagination.
 """
 from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Header, Query, Body
+from fastapi import APIRouter, Depends, HTTPException, Query
 from firebase_admin import auth as fb_auth
 from pydantic import BaseModel, EmailStr
 
+from dummy_data import get_dummy_docs
 from firebase_service import (
     BOOTSTRAP_ADMIN_EMAIL,
     BOOTSTRAP_ADMIN_SECRET,
@@ -30,7 +34,6 @@ from firebase_service import (
     get_firestore,
     init_firebase,
     is_placeholder,
-    list_collection,
     require_admin,
 )
 
@@ -38,16 +41,134 @@ log = logging.getLogger(__name__)
 
 fb_router = APIRouter(prefix="/api", tags=["firebase"])
 
+# Field names we try when searching / sorting. Firestore is schemaless and
+# different collections may use different casings — we probe several.
+NAME_FIELDS  = ("name", "displayName", "display_name", "fullName", "full_name", "customer_name", "sender_name", "guruji_name", "user_name", "title")
+PHONE_FIELDS = ("phone", "phoneNumber", "phone_number", "mobile", "contact", "customer_phone", "sender_phone")
+ID_FIELDS    = ("id", "uid", "orderId", "order_id", "ticketId", "ticket_id", "productId", "product_id", "sessionId", "session_id", "transactionId", "transaction_id")
+DATE_FIELDS  = ("createdAt", "created_at", "created", "createdOn", "created_on", "orderedAt", "ordered_at", "timestamp", "date", "startedAt", "started_at", "sentAt", "sent_at")
+STATUS_FIELDS = ("status", "state", "delivery_status", "deliveryStatus", "payment_status", "paymentStatus")
+
+
+def _first_present(row: Dict[str, Any], fields) -> Optional[Any]:
+    for f in fields:
+        if f in row and row[f] not in (None, ""):
+            return row[f]
+    return None
+
+
+def _matches_search(row: Dict[str, Any], needle: str) -> bool:
+    n = needle.lower().strip()
+    if not n:
+        return True
+    for f in NAME_FIELDS + PHONE_FIELDS + ID_FIELDS + ("email",):
+        v = row.get(f)
+        if v is not None and n in str(v).lower():
+            return True
+    # last-ditch: also try the doc id itself (already stored under "id")
+    if row.get("id") and n in str(row["id"]).lower():
+        return True
+    return False
+
+
+def _matches_status(row: Dict[str, Any], status: Optional[str]) -> bool:
+    if not status or status.lower() == "all":
+        return True
+    s = status.lower().strip()
+    for f in STATUS_FIELDS:
+        v = row.get(f)
+        if v is not None and str(v).lower() == s:
+            return True
+    return False
+
+
+def _matches_date_range(row: Dict[str, Any], start: Optional[date], end: Optional[date]) -> bool:
+    if not start and not end:
+        return True
+    v = _first_present(row, DATE_FIELDS)
+    if v is None:
+        return False  # date filter set but doc has no timestamp — exclude
+    try:
+        if isinstance(v, (int, float)):
+            # Firestore epoch millis or seconds
+            dt = datetime.fromtimestamp(v / 1000 if v > 10**12 else v, tz=timezone.utc)
+        else:
+            dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except Exception:
+        return False
+    d = dt.date()
+    if start and d < start:
+        return False
+    if end and d > end:
+        return False
+    return True
+
+
+def _parse_date(s: Optional[str]) -> Optional[date]:
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s[:10])
+    except Exception:
+        raise HTTPException(status_code=422, detail=f"Invalid date: {s}. Use YYYY-MM-DD.")
+
+
+def list_with_filters(
+    name: str,
+    *,
+    search: Optional[str],
+    status: Optional[str],
+    start_date: Optional[str],
+    end_date: Optional[str],
+    page: int,
+    page_size: int,
+    extra_filter=None,
+) -> Dict[str, Any]:
+    """Fetch all non-placeholder docs, filter, sort by date desc, paginate."""
+    db = get_firestore()
+    s_date = _parse_date(start_date)
+    e_date = _parse_date(end_date)
+
+    source: List[Dict[str, Any]] = [
+        doc_to_dict(snap)
+        for snap in db.collection(name).stream()
+        if not is_placeholder(snap)
+    ]
+    if not source:
+        # View-only demo fallback: Firestore untouched, disappears automatically
+        # once the mobile apps write real documents into this collection.
+        source = get_dummy_docs(name)
+
+    docs: List[Dict[str, Any]] = []
+    for row in source:
+        if extra_filter and not extra_filter(row):
+            continue
+        if not _matches_search(row, search or ""):
+            continue
+        if not _matches_status(row, status):
+            continue
+        if not _matches_date_range(row, s_date, e_date):
+            continue
+        docs.append(row)
+
+    # sort newest first if a date field exists
+    docs.sort(key=lambda r: str(_first_present(r, DATE_FIELDS) or ""), reverse=True)
+
+    total = len(docs)
+    start_i = (page - 1) * page_size
+    return {
+        "items": docs[start_i:start_i + page_size],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
 
 # ============================================================================
 # AUTH ENDPOINTS
 # ============================================================================
 @fb_router.post("/auth/verify")
 async def auth_verify(user: Dict[str, Any] = Depends(get_current_user)):
-    """
-    Verify the bearer token and return sanitised user info.
-    The frontend calls this once on login to determine admin status.
-    """
     return {
         "uid": user["uid"],
         "email": user.get("email"),
@@ -61,18 +182,11 @@ async def auth_verify(user: Dict[str, Any] = Depends(get_current_user)):
 
 class BootstrapBody(BaseModel):
     email: EmailStr
-    secret: Optional[str] = None  # optional if the email matches FIREBASE_BOOTSTRAP_ADMIN_EMAIL
+    secret: Optional[str] = None
 
 
 @fb_router.post("/auth/bootstrap-admin")
 async def bootstrap_admin(body: BootstrapBody):
-    """
-    One-shot admin grant. Two ways to authorise this call:
-      1. The `secret` field matches env var `BOOTSTRAP_ADMIN_SECRET`, OR
-      2. `body.email` matches env var `FIREBASE_BOOTSTRAP_ADMIN_EMAIL` AND no admin
-         yet exists in the project (so nobody can silently upgrade themselves after
-         admins have been provisioned).
-    """
     init_firebase()
     email = body.email.lower()
 
@@ -80,8 +194,6 @@ async def bootstrap_admin(body: BootstrapBody):
     if BOOTSTRAP_ADMIN_SECRET and (body.secret or "") == BOOTSTRAP_ADMIN_SECRET:
         authorised = True
     elif BOOTSTRAP_ADMIN_EMAIL and email == BOOTSTRAP_ADMIN_EMAIL.lower():
-        # Check whether any admin already exists. We iterate all users (fine
-        # for small projects) and abort if one already has the admin claim.
         try:
             existing_admin = False
             page = fb_auth.list_users(max_results=1000)
@@ -114,7 +226,6 @@ async def bootstrap_admin(body: BootstrapBody):
 
 @fb_router.post("/auth/grant-admin", dependencies=[Depends(require_admin)])
 async def grant_admin(body: BootstrapBody):
-    """Existing admins can promote other users to admin (no secret required)."""
     init_firebase()
     try:
         user = fb_auth.get_user_by_email(body.email.lower())
@@ -126,7 +237,6 @@ async def grant_admin(body: BootstrapBody):
 
 @fb_router.post("/auth/revoke-admin", dependencies=[Depends(require_admin)])
 async def revoke_admin(body: BootstrapBody, current: Dict[str, Any] = Depends(require_admin)):
-    """Admins can demote other users. Cannot demote themselves."""
     init_firebase()
     email = body.email.lower()
     if (current.get("email") or "").lower() == email:
@@ -148,7 +258,7 @@ COLLECTION_NAMES = {
     "sessions": "sessions",
     "orders": "orders",
     "products": "products",
-    "wallet_transactions": "wallet transactions",  # note the space
+    "wallet_transactions": "wallet transactions",
     "support": "Support",
     "notifications": "Notifications",
 }
@@ -156,9 +266,7 @@ COLLECTION_NAMES = {
 
 @fb_router.get("/dashboard", dependencies=[Depends(require_admin)])
 async def firebase_dashboard():
-    """Real Firestore counts + zeroed-out KPIs when data is absent."""
     counts = {k: collection_count(v) for k, v in COLLECTION_NAMES.items()}
-    # Earnings: sum wallet_transactions.amount if the field exists.
     total_earnings = 0.0
     try:
         db = get_firestore()
@@ -173,6 +281,17 @@ async def firebase_dashboard():
                 pass
     except Exception as e:
         log.warning("earnings aggregation failed: %s", e)
+
+    demo_data = False
+    if all(v == 0 for v in counts.values()):
+        # View-only demo fallback while Firestore is empty.
+        demo_data = True
+        counts = {k: len(get_dummy_docs(v)) for k, v in COLLECTION_NAMES.items()}
+        total_earnings = sum(
+            float(r.get("amount") or 0)
+            for r in get_dummy_docs(COLLECTION_NAMES["wallet_transactions"])
+            if r.get("status") == "success"
+        )
 
     return {
         "counts": counts,
@@ -189,60 +308,72 @@ async def firebase_dashboard():
         ],
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "empty_state": all(v == 0 for v in counts.values()),
+        "demo_data": demo_data,
     }
 
 
 # ============================================================================
-# COLLECTION LIST ENDPOINTS
-# Each returns {items, total, page, page_size} with items being raw Firestore
-# docs (plus `id`). No field renaming — the frontend consumes them as-is.
+# COLLECTION LIST ENDPOINTS — with search, status, and date-range filters
 # ============================================================================
-def _paginate(coll_name: str, page: int, page_size: int, order_by: Optional[str] = None):
-    return list_collection(coll_name, page=page, page_size=page_size, order_by=order_by)
+def _std_params(
+    search: Optional[str] = Query(None, description="Case-insensitive substring on name/phone/email/id fields"),
+    status: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=1000),
+):
+    return {"search": search, "status": status, "start_date": start_date, "end_date": end_date, "page": page, "page_size": page_size}
 
 
 @fb_router.get("/fb/users", dependencies=[Depends(require_admin)])
-async def fb_list_users(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["users"], page, page_size)
+async def fb_list_users(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["users"], **params)
 
 
 @fb_router.get("/fb/gurujis", dependencies=[Depends(require_admin)])
-async def fb_list_gurujis(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["gurujis"], page, page_size)
+async def fb_list_gurujis(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["gurujis"], **params)
 
 
 @fb_router.get("/fb/sessions", dependencies=[Depends(require_admin)])
-async def fb_list_sessions(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["sessions"], page, page_size)
+async def fb_list_sessions(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["sessions"], **params)
 
 
 @fb_router.get("/fb/orders", dependencies=[Depends(require_admin)])
-async def fb_list_orders(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["orders"], page, page_size)
+async def fb_list_orders(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["orders"], **params)
 
 
 @fb_router.get("/fb/products", dependencies=[Depends(require_admin)])
-async def fb_list_products(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["products"], page, page_size)
+async def fb_list_products(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["products"], **params)
 
 
 @fb_router.get("/fb/wallet-transactions", dependencies=[Depends(require_admin)])
-async def fb_list_wallet_transactions(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["wallet_transactions"], page, page_size)
+async def fb_list_wallet_transactions(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["wallet_transactions"], **params)
 
 
 @fb_router.get("/fb/support", dependencies=[Depends(require_admin)])
-async def fb_list_support(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["support"], page, page_size)
+async def fb_list_support(
+    params: dict = Depends(_std_params),
+    audience: Optional[str] = Query(None, description="Filter to 'user' or 'guruji' if the doc has an `audience` field"),
+):
+    extra = None
+    if audience and audience in ("user", "guruji"):
+        extra = lambda r: str(r.get("audience", "")).lower() == audience  # noqa: E731
+    return list_with_filters(COLLECTION_NAMES["support"], **params, extra_filter=extra)
 
 
 @fb_router.get("/fb/notifications", dependencies=[Depends(require_admin)])
-async def fb_list_notifications(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200)):
-    return _paginate(COLLECTION_NAMES["notifications"], page, page_size)
+async def fb_list_notifications(params: dict = Depends(_std_params)):
+    return list_with_filters(COLLECTION_NAMES["notifications"], **params)
 
 
 # ============================================================================
-# GENERIC DOC READ / UPDATE (used by the existing UI for detail views)
+# GENERIC DOC READ / UPDATE
 # ============================================================================
 @fb_router.get("/fb/collections/{name}/{doc_id}", dependencies=[Depends(require_admin)])
 async def fb_get_doc(name: str, doc_id: str):
@@ -276,11 +407,9 @@ async def fb_update_doc(name: str, doc_id: str, body: DocUpdate):
 # ============================================================================
 @fb_router.get("/fb/health")
 async def fb_health():
-    """Public health endpoint. Does NOT require auth — used by Docker healthcheck."""
     try:
         init_firebase()
         db = get_firestore()
-        # Cheap read: list collections
         _ = list(db.collections())
         return {"ok": True, "firebase": "connected", "database_id": os.environ.get("FIRESTORE_DATABASE_ID", "default")}
     except Exception as e:

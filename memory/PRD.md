@@ -1,80 +1,86 @@
 # AstroTalk-style Admin Panel — PRD
 
 ## Original Problem Statement
-An admin panel for a two-app astrology platform (User App + Guruji App), similar to AstroTalk. 10 sections: Dashboard, Users, Gurujis, Schedule, Shop (E-commerce), Consultation Reports, Payments & Payouts, Content & Notifications, Support & Help, Settings.
+Admin panel for a two-app astrology platform (User App + Guruji App) modelled on AstroTalk. 10 sections: Dashboard, Users, Gurujis, Schedule, Shop, Consultation Reports, Payments & Payouts, Content & Notifications, Support & Help, Settings.
 
-**Language**: English UI with switcher for Hindi / Bengali / Tamil.
+**Language**: English + Hindi + Bengali + Tamil (in-app switcher).
+**Data source**: Cloud Firestore (project `astrology-app-91739`, DB `default`, region `asia-south1`).
+**Auth**: Firebase Authentication with `admin: true` custom claim enforced server-side.
+**Deployment**: Docker + Docker Compose on Hostinger Ubuntu 24.04 VPS.
 
-**Data source**: Cloud Firestore (project **astrology-app-91739**) — REAL data, not mock.
-Authentication: Firebase Authentication (email/password + custom-claim admin role).
-Deployment: Docker + Docker Compose on Hostinger Ubuntu 24.04 VPS.
+## What has been implemented
 
-## Tech Stack
-- Frontend: React 19, Tailwind + Shadcn UI, Axios, date-fns, xlsx, recharts, phosphor-icons, **firebase-web-sdk v12**.
-- Backend: FastAPI, **firebase-admin v6.9**, **google-cloud-firestore v2.27**, Motor (legacy).
-- Data: **Cloud Firestore** (named DB `default`, region `asia-south1`).
-- Auth: **Firebase Authentication** with `admin: true` custom claim enforced server-side.
-- Legacy MongoDB kept only for schema-less pages (banners, coupons) until user finalises Firestore schema.
+### Firebase integration ✅
+- Backend Firebase Admin SDK layer (`firebase_service.py`) with cached Firestore client, storage bucket, `get_current_user` + `require_admin` deps.
+- Firebase-backed router (`firebase_router.py`) mounted BEFORE the legacy MongoDB router.
+- All admin list endpoints support **search** (name / phone / email / id substring — case-insensitive), **status** filter, **date range** (`start_date` / `end_date`), **pagination** (`page` / `page_size`).
+- Endpoints: `/api/dashboard`, `/api/fb/{users,gurujis,sessions,orders,products,wallet-transactions,support,notifications}`, `/api/fb/collections/{name}/{doc_id}` (GET/PATCH), `/api/fb/health`, `/api/auth/{verify,bootstrap-admin,grant-admin,revoke-admin}`.
+- Firestore has no native full-text search → the backend fetches non-placeholder docs, filters in memory. Fine while collections are small; add proper indexes/cursor pagination when data grows.
 
-## What has been implemented (2026-02 → 2026-02 Firebase migration)
+### Auth flow ✅
+- Firebase Web SDK login page (email/password + forgot-password) at `/login`.
+- Every request auto-attaches the current Firebase ID token via a global axios interceptor.
+- `ProtectedRoute` guards every admin route — non-admins land on the "Not an admin" screen.
+- Bootstrap admin: `expertkundlireader@gmail.com` currently has the `admin: true` claim; `vgajare65@gmail.com` was revoked.
 
-### Firebase integration (NEW)
-- **Backend Firebase service layer** at `/app/backend/firebase_service.py` — Admin SDK init, Firestore client, storage bucket, `get_current_user` + `require_admin` FastAPI deps, `list_collection` + `collection_count` helpers.
-- **Firebase-backed router** at `/app/backend/firebase_router.py` — mounted **before** the legacy MongoDB router so overlapping paths (like `/api/dashboard`) are served from Firestore.
-- **New endpoints**:
-  - `POST /api/auth/verify` (verify Firebase ID token, return `is_admin`)
-  - `POST /api/auth/bootstrap-admin` (grant first admin by email match OR secret)
-  - `POST /api/auth/grant-admin` (existing admins add more admins)
-  - `POST /api/auth/revoke-admin`
-  - `GET  /api/dashboard` (Firestore counts + KPIs + empty-state flag)
-  - `GET  /api/fb/{users|gurujis|sessions|orders|products|wallet-transactions|support|notifications}` (paginated)
-  - `GET  /api/fb/collections/{name}/{doc_id}` (single doc read)
-  - `PATCH /api/fb/collections/{name}/{doc_id}` (merge update)
-  - `GET  /api/fb/health` (public, used by Docker healthcheck)
-- **Frontend Firebase shell**: `firebase.js`, `api.js` (auth-aware axios + global-axios patch), `auth.jsx` context, `Login.jsx` (sign-in/up/forgot + bootstrap first admin), `ProtectedRoute.jsx` guarding all admin routes.
-- **App.js**: everything wrapped in `<AuthProvider>` and `<ProtectedRoute>`; `/login` route added.
-- **Dashboard.jsx**: rewritten to consume `/api/dashboard`; shows a friendly empty-state banner when Firestore is empty.
+### Dummy data (view-only) ✅ — added 2026-06
+Per user request "add dummy data for now in admin panel" (all sections, view-only, professional volumes):
+- **`backend/dummy_data.py`** — deterministic datasets: 48 users, 18 gurujis, 84 sessions, 46 orders, 24 products, 60 wallet txns, 18 support tickets, 14 notifications. Dummy IDs prefixed `dummy-*`.
+- **`firebase_router.py`** — `list_with_filters` and `/api/dashboard` fall back to dummy data ONLY when the Firestore collection has zero real docs. Firestore is NEVER written to; real data automatically replaces dummy data. Search/status/date filters + pagination work on dummy data too. Dashboard response includes `demo_data: true` flag.
+- **Legacy MongoDB sections re-seeded** (`_seed_gurujis`, `_seed_extras`, `_seed_support`, `_seed_shop` re-enabled on startup): 30 users, 18 gurujis, 90 kundlis + 90 kundli payments, 60 schedules, ~350 consultations/payouts, 9 shop products, 80 shop orders, 5 coupons, banners, ~36 support tickets, 4 content notifications.
+- Startup wipe now disabled by default (only runs when `WIPE_LEGACY_MONGO_SEED=1`).
+- Test admin `admin.test@expertkundli.app` created for automated testing (see test_credentials.md).
+- **Testing**: iteration_13 — 100% pass (backend 21/21 pytest, frontend 9/9 routes). Reusable suite: `/app/backend/tests/test_dummy_data_iteration13.py`.
 
-### Docker & deployment (NEW)
-- `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `/app/docker-compose.yml`, `/app/.env.example`.
-- Non-root backend container, healthchecks on both services, SPA nginx routing.
+### Demo/mock data removed ✅ (superseded by dummy-data request above)
+- All four legacy MongoDB seed functions renamed to `*_disabled` (no-ops).
+- New `on_startup_wipe_mock_data` clears the legacy MongoDB collections on every boot (idempotent).
+- Firebase Firestore is never touched by any wipe/seed logic.
+- Every list page now reads from `/api/fb/*` → shows an empty state until real Firestore data arrives.
 
-### Existing modules (unchanged UI)
-Dashboard, Users, Gurujis, Schedule, Shop (Products/Orders/Coupons/Categories), Payments & Payouts, Content & Notifications, Support & Help (chat), Settings (i18n + earnings calculator).
+### Search & filters wired to Firestore ✅
+Rewired frontend pages: `AllUsersTab`, `AllGurujisTab`, `SupportList` (both User & Guruji tabs), `ProductsTab`, `OrdersTab`, `NotificationsTab`, `Dashboard`. Each now:
+- Sends `search` (name / phone / email / id substring) + `status` + `start_date` + `end_date` + `page` + `page_size` to `/api/fb/*`.
+- Reads field names flexibly (both snake_case and camelCase) so whatever the mobile app writes to Firestore renders.
+- Shows a friendly empty state ("No X found in Firestore.") when the collection is empty or filters return no matches.
+
+### Docker & deployment ✅
+- `backend/Dockerfile`, `frontend/Dockerfile` (multi-stage nginx), `frontend/nginx.conf`, `docker-compose.yml`, `.env.example`.
+- Non-root backend container, health checks on both services, SPA nginx routing.
 
 ## Firestore mapping
 | UI section | Firestore collection | Endpoint |
 |-----------|----------------------|----------|
 | Users tab | `users` | `/api/fb/users` |
 | Gurujis tab | `gurujis` | `/api/fb/gurujis` |
-| Sessions / Consultations | `sessions` | `/api/fb/sessions` |
+| Schedule / Consultations | `sessions` | `/api/fb/sessions` |
 | Shop → Orders | `orders` | `/api/fb/orders` |
 | Shop → Products | `products` | `/api/fb/products` |
-| Wallet Transactions | `wallet transactions` (space intentional) | `/api/fb/wallet-transactions` |
+| Payments (wallet) | `wallet transactions` | `/api/fb/wallet-transactions` |
 | Support & Help | `Support` | `/api/fb/support` |
 | Content → Notifications | `Notifications` | `/api/fb/notifications` |
 
-Fields are returned raw from Firestore (plus `id` = doc ID). No renaming, no assumptions.
+Fields returned raw from Firestore (plus `id` = doc ID). No renaming — the frontend gracefully falls back through name/displayName/fullName, phone/phoneNumber/mobile, etc.
 
 ## Prioritised Backlog
 
-### P0 — user must do
-- Enable Email/Password sign-in in Firebase Console
-- Sign up on `/login` with `vgajare65@gmail.com` and bootstrap admin claim
-- Decide on final Firestore document schema alongside mobile-app team
+### P0 — user must configure in Firebase Console
+- Enable Email/Password sign-in (already done).
+- Deploy Firestore Security Rules — the "deny all client access" ruleset from `FIREBASE_INTEGRATION.md` §5.
+- Populate collections from your mobile apps.
 
 ### P1 — admin-panel follow-ups
-- Migrate remaining list pages (Users, Gurujis, Schedule, Shop-Products/Orders, Support, Notifications, Wallet) from legacy `/api/*` → `/api/fb/*` once schema stabilises
-- Add filters (search, date range, status) to `/api/fb/*` endpoints (currently list-only)
-- Firestore Security Rules — deploy the "deny all client access" ruleset if only mobile apps talk to Firestore directly
+- **Rewire remaining pages** to `/api/fb/*`: Schedule, Payments (Kundli/Consultations/Payouts), Users→Kundlis, Guruji→NewRegistration/Activity, Shop→Coupons/Categories, Content→Banners. These currently show empty state from the wiped Mongo backend but should read from Firestore once schema is known.
+- **Composite Firestore indexes** — when queries add multi-field where clauses (e.g. `orders where customer_id == X order by ordered_at`), let the console create indexes.
+- **Cursor pagination** — the in-memory pagination scales to a few thousand docs; switch to `.start_after(...)` when collections grow.
 
 ### P2
-- Wire Firebase Storage upload flow for product images (Add Product form currently accepts URL only)
-- Google SSO on the login page
-- Remove MongoDB entirely once every route is Firestore-backed
+- **File upload to Storage** — product images, banners, guruji docs currently accept URL strings only.
+- **Real-time updates** — Firestore `onSnapshot` on dashboard for live counts.
+- **Google SSO** on the login page.
+- **Remove MongoDB entirely** once every route is Firestore-backed.
 
-## Environment variables (production)
-Public (frontend, safe to bake): all `REACT_APP_FIREBASE_*` and `REACT_APP_BACKEND_URL`.
+## Environment variables
+Public (frontend, safe to bake): `REACT_APP_BACKEND_URL`, `REACT_APP_FIREBASE_*`.
 Secret (backend only): `FIREBASE_SERVICE_ACCOUNT_JSON` (or `GOOGLE_APPLICATION_CREDENTIALS`), `FIREBASE_BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_SECRET`.
-
 Full checklist: `/app/memory/FIREBASE_INTEGRATION.md`.

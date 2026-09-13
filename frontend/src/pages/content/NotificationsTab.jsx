@@ -29,7 +29,12 @@ const NotificationList = ({ audience }) => {
   const [rows, setRows] = useState([]);
   const [draft, setDraft] = useState(null);
 
-  const load = () => axios.get(`${API}/content/notifications`, { params: { audience } }).then((r) => setRows(r.data.items)).catch(() => toast.error("Failed to load"));
+  const load = () => {
+    const audienceForFilter = audience === "users" ? "user" : "guruji";
+    axios.get(`${API}/fb/notifications`, { params: { audience: audienceForFilter, page: 1, page_size: 500 } })
+      .then((r) => setRows((r.data.items || []).filter(n => !n.audience || n.audience === audienceForFilter || n.audience === audience)))
+      .catch(() => toast.error("Failed to load"));
+  };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [audience]);
 

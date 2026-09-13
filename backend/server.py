@@ -149,7 +149,7 @@ def _rand_aadhaar(rng: random.Random) -> str:
 
 
 async def _seed_gurujis():
-    """Idempotent seed. Only inserts if collections empty."""
+    """Idempotent dummy seed. Only inserts if collections empty."""
     if await db.gurujis.count_documents({}) > 0:
         return
 
@@ -692,6 +692,21 @@ USER_SEED = [
     ("Karan Malhotra",   "+91 89901 11223", "karan.m@example.com",        "user1"),
     ("Diya Kapoor",      "+91 90112 33445", "diya.kapoor@example.com",    "user2"),
     ("Arjun Reddy",      "+91 98123 45678", "arjun.reddy@example.com",    "user3"),
+    ("Devika Pillai",    "+91 97455 89012", "devika.p@example.com",       "user4"),
+    ("Sahil Choudhary",  "+91 98220 14567", "sahil.c@example.com",        "user1"),
+    ("Tanvi Bhatt",      "+91 90041 77823", "tanvi.bhatt@example.com",    "user2"),
+    ("Manish Tiwari",    "+91 98870 33445", "manish.t@example.com",       "user3"),
+    ("Kavya Reddy",      "+91 97654 22109", "kavya.r@example.com",        "user4"),
+    ("Varun Malhotra",   "+91 96543 88712", "varun.m@example.com",        "user1"),
+    ("Shreya Kulkarni",  "+91 98111 45678", "shreya.k@example.com",       "user2"),
+    ("Amitabh Sen",      "+91 99002 34561", "amitabh.sen@example.com",    "user3"),
+    ("Nandini Rao",      "+91 97890 12345", "nandini.r@example.com",      "user4"),
+    ("Harsh Vardhan",    "+91 96455 78901", "harsh.v@example.com",        "user1"),
+    ("Pooja Sharma",     "+91 98765 90876", "pooja.s@example.com",        "user2"),
+    ("Rahul Nair",       "+91 97321 65409", "rahul.nair@example.com",     "user3"),
+    ("Sneha Iyer",       "+91 98877 66554", "sneha.i@example.com",        "user4"),
+    ("Vikram Chatterjee","+91 96123 44321", "vikram.c@example.com",       "user1"),
+    ("Aarti Deshmukh",   "+91 95432 10987", "aarti.d@example.com",        "user2"),
 ]
 
 BIRTH_CITIES = ["Mumbai","Delhi","Bengaluru","Pune","Kolkata","Chennai","Hyderabad","Ahmedabad","Jaipur","Lucknow"]
@@ -722,6 +737,7 @@ TRANSLATION_SEED_KEYS = [
 
 
 async def _seed_extras():
+    """Idempotent dummy seed for users, kundlis, schedules, banners, languages."""
     now = datetime.now(timezone.utc)
     rng = random.Random(4242)
 
@@ -756,7 +772,7 @@ async def _seed_extras():
 
     # Kundlis + Kundli payments
     if await db.kundlis.count_documents({}) == 0 and users:
-        for _ in range(60):
+        for _ in range(90):
             u = rng.choice(users)
             kind = rng.choices(["kundli", "matching"], weights=[6, 4])[0]
             created = now - timedelta(days=rng.randint(0, 180), hours=rng.randint(0, 23))
@@ -818,7 +834,7 @@ async def _seed_extras():
 
     # Schedules (future + recent)
     if await db.schedules.count_documents({}) == 0 and users and gurujis:
-        for i in range(40):
+        for i in range(60):
             u = rng.choice(users); g = rng.choice(gurujis)
             future = rng.random() < 0.55
             when = now + timedelta(days=rng.randint(1, 30), hours=rng.randint(0, 23)) if future else now - timedelta(days=rng.randint(0, 25), hours=rng.randint(0, 23))
@@ -916,6 +932,8 @@ async def _seed_extras():
 @app.on_event("startup")
 async def on_startup_extras():
     await _seed_extras()
+    await _seed_support()
+    await _seed_shop()
 
 
 # ==================== USERS ====================
@@ -1539,6 +1557,7 @@ DELIVERY_STATUSES = ["Order Placed", "Confirmed", "Processing", "Shipped", "Out 
 
 
 async def _seed_shop():
+    """Idempotent dummy seed for shop categories, products, orders, coupons."""
     now = datetime.now(timezone.utc)
     rng = random.Random(7331)
 
@@ -1584,7 +1603,7 @@ async def _seed_shop():
         users = await db.users.find({}, {"_id": 0}).to_list(100)
         gurujis = await db.gurujis.find({"status": "approved"}, {"_id": 0}).to_list(100)
         order_seq = 50000
-        for _ in range(60):
+        for _ in range(80):
             customer_kind = rng.choices(["user", "guruji"], weights=[7, 3])[0]
             customer = rng.choice(users) if customer_kind == "user" else rng.choice(gurujis)
             product = rng.choice(products)
@@ -1678,10 +1697,24 @@ async def _migrate_broken_images():
 
 
 @app.on_event("startup")
-async def on_startup_support_shop():
-    await _seed_support()
-    await _seed_shop()
-    await _migrate_broken_images()
+async def on_startup_wipe_mock_data():
+    # Dummy-data seeding is currently enabled for the admin panel demo.
+    # Set WIPE_LEGACY_MONGO_SEED=1 to restore the wipe-everything behaviour.
+    if os.environ.get("WIPE_LEGACY_MONGO_SEED") != "1":
+        return
+    mock_collections = [
+        "users", "gurujis", "consultations", "kundlis", "reviews",
+        "wallet_transactions", "payouts", "banners",
+        "support_tickets", "ticket_messages",
+        "shop_products", "product_categories", "shop_orders", "coupons",
+        "content_notifications", "banners_user", "banners_guruji",
+    ]
+    for name in mock_collections:
+        try:
+            await db[name].delete_many({})
+        except Exception as e:
+            logging.getLogger(__name__).warning("wipe %s failed: %s", name, e)
+    logging.getLogger(__name__).info("Legacy MongoDB mock data wiped (%d collections)", len(mock_collections))
 
 
 # ==================== SUPPORT ENDPOINTS ====================

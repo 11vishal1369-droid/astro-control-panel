@@ -33,12 +33,13 @@ const ProductsTab = () => {
   const [deleting, setDeleting] = useState(null);
   const [showCategories, setShowCategories] = useState(false);
 
-  const loadCategories = () => axios.get(`${API}/shop/categories`).then((r) => setCategories(r.data.items)).catch(() => toast.error("Failed to load categories"));
+  const loadCategories = () => setCategories([]);
   const loadProducts = () => {
-    const params = { ...resolveRangeParams(filter), category, page, page_size: PAGE_SIZE };
+    const params = { ...resolveRangeParams(filter), page, page_size: PAGE_SIZE };
     if (search) params.search = search;
-    axios.get(`${API}/shop/products`, { params })
-      .then((r) => { setProducts(r.data.items); setTotal(r.data.total); })
+    if (category !== "all") params.status = category; // reuse status filter for category label
+    axios.get(`${API}/fb/products`, { params })
+      .then((r) => { setProducts(r.data.items || []); setTotal(r.data.total || 0); })
       .catch(() => toast.error("Failed to load products"));
   };
 
@@ -112,17 +113,18 @@ const ProductsTab = () => {
   };
 
   const exportRowsBuild = async () => {
-    const params = { ...resolveRangeParams(filter), category, page: 1, page_size: 1000 };
+    const params = { ...resolveRangeParams(filter), page: 1, page_size: 1000 };
     if (search) params.search = search;
-    const r = await axios.get(`${API}/shop/products`, { params });
+    if (category !== "all") params.status = category;
+    const r = await axios.get(`${API}/fb/products`, { params });
     return (r.data.items || []).map((p) => ({
-      "Product ID": p.product_id,
-      "Name": p.name,
-      "Category": p.category,
-      "Price (INR)": p.price,
-      "Sizes": (p.sizes || []).join(", "),
+      "Product ID": p.product_id || p.productId || p.id,
+      "Name": p.name || p.title || "",
+      "Category": p.category || "",
+      "Price (INR)": p.price ?? "",
+      "Sizes": Array.isArray(p.sizes) ? p.sizes.join(", ") : "",
       "Active": p.active ? "Yes" : "No",
-      "Created": format(new Date(p.created_at), "yyyy-MM-dd"),
+      "Created": (() => { try { return format(new Date(p.created_at || p.createdAt), "yyyy-MM-dd"); } catch { return ""; } })(),
     }));
   };
 

@@ -34,10 +34,11 @@ const SupportList = ({ audience }) => {
   useEffect(() => { setPage(1); }, [audience, filter, status, search]);
 
   const load = () => {
-    const params = { audience, ...resolveRangeParams(filter), status, page, page_size: PAGE_SIZE };
+    const params = { audience, ...resolveRangeParams(filter), page, page_size: PAGE_SIZE };
+    if (status !== "all") params.status = status;
     if (search) params.search = search;
-    axios.get(`${API}/support/tickets`, { params })
-      .then((r) => { setRows(r.data.items); setTotal(r.data.total); })
+    axios.get(`${API}/fb/support`, { params })
+      .then((r) => { setRows(r.data.items || []); setTotal(r.data.total || 0); })
       .catch(() => toast.error("Failed to load tickets"));
   };
 
@@ -50,17 +51,18 @@ const SupportList = ({ audience }) => {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const buildExportRows = async () => {
-    const params = { audience, ...resolveRangeParams(filter), status, page: 1, page_size: 1000 };
+    const params = { audience, ...resolveRangeParams(filter), page: 1, page_size: 1000 };
+    if (status !== "all") params.status = status;
     if (search) params.search = search;
-    const r = await axios.get(`${API}/support/tickets`, { params });
+    const r = await axios.get(`${API}/fb/support`, { params });
     return (r.data.items || []).map((row) => ({
-      "Ticket ID": row.ticket_id,
-      "Name": row.sender_name,
-      "Phone": row.sender_phone,
-      "Description": row.description,
-      "Status": row.status,
-      "Created": format(new Date(row.created_at), "yyyy-MM-dd HH:mm"),
-      "Last Message": format(new Date(row.last_message_at), "yyyy-MM-dd HH:mm"),
+      "Ticket ID": row.ticket_id || row.ticketId || row.id,
+      "Name": row.sender_name || row.senderName || row.name || "",
+      "Phone": row.sender_phone || row.senderPhone || row.phone || "",
+      "Description": row.description || row.message || "",
+      "Status": row.status || "",
+      "Created": (() => { try { return format(new Date(row.created_at || row.createdAt), "yyyy-MM-dd HH:mm"); } catch { return ""; } })(),
+      "Last Message": (() => { try { return format(new Date(row.last_message_at || row.lastMessageAt || row.created_at || row.createdAt), "yyyy-MM-dd HH:mm"); } catch { return ""; } })(),
     }));
   };
 
