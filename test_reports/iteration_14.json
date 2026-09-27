@@ -1,0 +1,49 @@
+{
+  "summary": "Iteration 14 — verified new admin-panel features: coupons, referral orders/earnings/withdrawals, /api/uploads, consultation 'Mark Paid' with proof, renamed Payouts tab. Backend: 20/20 pytest (test_iteration14.py) pass against public preview URL — GET /api/shop/referral-orders lists 50 seeded orders with GURU-XXXXXX coupons, search by coupon substring filters correctly, PATCH /delivery-status persists and rejects invalid status (422); /api/gurujis/{id}/coupon returns {code:GURU-…, active, approval_status}; POST /gurujis/{id}/blacklist flips coupon.active=False, /unblacklist restores it; /api/gurujis/{id}/referral-earnings returns items with commission_pct=10 and correct available/withdrawn split; /api/referral-withdrawals lists rows (amount>=₹2000), /earnings breakdown sums equal request amount, POST /mark-paid returns 422 without transaction_id OR without proof_url (both mandatory); /api/uploads accepts png (200), rejects .exe and >10 MB (422); consultation /paid returns 422 without txn AND without proof, and on success persists payment_transaction_id/payment_proof_url/payment_amount(=65%). Frontend: Login succeeds. Shop page now shows 4 tabs including 'Ordered Through Coupon Code' — table shows GURU-… codes, all 4 delivery-status options render in the dropdown, search filters. Payments page: third tab renamed 'Referral Withdrawal Request'; Info dialog opens and shows expected columns (Date/Product/User/Coupon/Earning/Total); withdrawal row rendered. Guruji Activity table headers are exactly [Guruji, User, Type, Duration, Rate, Total Earned, Payable, When, Paid, Info] — new columns in correct order; Mark Paid dialog Confirm button stays disabled unless BOTH Transaction ID and Payment Proof are provided. However, one CRITICAL integration bug was found (see frontend_issues).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/fb/gurujis?search=<coupon>", "issue": "Firebase router search fields don't include coupon_code; searching by GURU-XXXXXX substring on the 'All Gurujis' tab won't return the matching guruji (requirement #11 partial gap). Fix: add 'coupon_code' to the searchable fields in _matches_search or enrich fb/gurujis docs with the guruji's coupon code."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "GurujiProfileSheet (opened from AllGurujisTab)", "issue": "Sheet is stuck at 'Loading profile…' forever. AllGurujisTab lists gurujis from /api/fb/gurujis (Firestore dummy IDs like 'dummy-guruji-XXX') but GurujiProfileSheet immediately calls /api/gurujis/{id} (Mongo). Those IDs don't exist in Mongo → 404 → sheet never populates. As a consequence, from the primary 'All Gurujis' path the user CANNOT reach: (a) the coupon card, (b) the wallet 'Earned Through Referral' section, (c) the history 'Earned Through Referral' filter, (d) the consultation Mark Paid dialog. Backend endpoints themselves work fine when hit with real Mongo guruji IDs (confirmed by pytest).", "selector": "[data-testid='guruji-profile-sheet']", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "All Gurujis → click Info → Profile sheet", "issue": "ID mismatch between Firestore-backed list and Mongo-backed profile detail. Either (i) enrich /api/fb/gurujis to include the Mongo guruji.id, (ii) make GurujiProfileSheet fall back to Firestore for the base profile, or (iii) source the Gurujis list from Mongo (/api/gurujis) so IDs align.", "affected_selectors": ["[data-testid^='all-guruji-info-']", "[data-testid='guruji-profile-sheet']", "[data-testid='coupon-card']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration14.py",
+    "/app/test_reports/pytest/iteration14.xml"
+  ],
+  "action_items": [
+    "FIX (CRITICAL): Reconcile guruji ID space between /api/fb/gurujis (dummy Firestore) and /api/gurujis/{id} (Mongo). Right now the Profile Sheet — where all new features (coupon card, referral wallet, referral history filter, Mark Paid) live — is unreachable from the main 'All Gurujis' tab because the sheet's initial GET /api/gurujis/{id} returns 404 for dummy-guruji-* IDs and the UI stays on 'Loading profile…'. Simplest fix: change AllGurujisTab to use /api/gurujis (Mongo) instead of /api/fb/gurujis — that endpoint already exists and its IDs are what all the new coupon / referral / withdrawal endpoints expect.",
+    "FIX (minor): add 'coupon_code' (or the coupon collection lookup) to the /api/fb/gurujis search filter so requirement #11 (Gurujis search by coupon-code substring) is satisfied — OR, if AllGurujisTab is switched to Mongo per above, add coupon_code to that Mongo search $or.",
+    "Only 1 referral-withdrawal request was seeded (per problem statement — the ₹2000 threshold weeded most out). Not a bug, but if E1 wants richer UI screenshots, extend _seed_referral to force at least 2 unpaid + 2 paid requests."
+  ],
+  "critical_code_review_comments": [
+    "server.py: POST /consultations/{id}/paid correctly enforces transaction_id + proof_url before touching the DB and stores payment_amount as _enrich_consult['payable'] (=65% of total_earned) — never trusts client. GOOD.",
+    "server.py: POST /referral-withdrawals/{id}/mark-paid enforces both fields, then flips status and cascades withdrawn_in on included referral_earnings — GOOD.",
+    "server.py: /api/uploads has a graceful fallback to local disk with a warning field when Firebase Storage is unavailable — GOOD; but if Firebase Storage IS available and blob.make_public() fails on a bucket without allUsers permissions, current code will hit the except path (which is fine).",
+    "server.py is 2535 lines — comfortably over the 700-line guideline. Consider extracting the referral / coupon / uploads block (lines 2200–2500) into its own module — no functional issue, code-hygiene only.",
+    "AllGurujisTab.jsx sourcing list from /api/fb/gurujis while all admin actions (approve, blacklist, coupon, wallet, activity) live on /api/gurujis (Mongo) is an architectural mismatch — root cause of the CRITICAL bug above."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration14.py",
+    "/app/test_reports/pytest/iteration14.xml",
+    "/app/test_reports/iteration_14.json"
+  ],
+  "success_rate": {
+    "backend": "100% (20/20)",
+    "frontend": "80% — Shop referral-orders tab, Payments withdrawal tab, Activity columns + Paid dialog validation, /api/uploads all working. Guruji Profile Sheet cannot be reached from All Gurujis due to ID mismatch (blocks coupon-card / referral-wallet / referral-filter verification via primary path)."
+  },
+  "test_credentials": "admin.test@expertkundli.app / TestAdmin#2026 — Firebase admin, works.",
+  "seed_data_creation": "None — used the existing idempotent _seed_referral() and legacy Mongo seeders on startup.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Regression suite: /app/backend/tests/test_iteration14.py (20 tests, run with `pytest backend/tests/test_iteration14.py -v`). It uses the public preview URL and requires no auth (all new endpoints are unauth in this preview). To verify the Profile-Sheet fix from a browser, log in as admin.test@expertkundli.app, go to /gurujis → 'All Gurujis' tab → click any 'Info' button → sheet must open (currently stays on 'Loading profile…'). Once fixed, verify: Profile tab shows [data-testid='coupon-card'] with a GURU-XXXXXX code; Wallet tab shows [data-testid='referral-wallet-card']; History tab type filter shows 'Earned Through Referral' and selecting it hides Mark Paid buttons; Activity page → Mark Paid dialog Confirm stays disabled until both txn + proof are filled.",
+  "rca_of_the_issue": "AllGurujisTab.jsx line 21 fetches /api/fb/gurujis (Firestore fallback -> dummy-guruji-XXX IDs). GurujiProfileSheet.jsx line 46 immediately GETs /api/gurujis/{id} against Mongo. Mongo has different UUID-shaped IDs → 404 → sheet stays on 'Loading profile…'. Mitigation: switch the list source to /api/gurujis or enrich the fb list with the Mongo id so the profile sheet always resolves. All backend endpoints for the new features are wired correctly against Mongo IDs (proven by 20/20 passing pytest suite)."
+}
