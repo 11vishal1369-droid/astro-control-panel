@@ -14,8 +14,12 @@ import { downloadDocument } from "@/lib/download";
 import {
   Star, Phone, IdentificationCard, Certificate, CheckCircle, ChatText,
   VideoCamera, Wallet, Package, Sparkle, Prohibit, ArrowCounterClockwise,
-  Eye, DownloadSimple,
+  Eye, DownloadSimple, Ticket, Gift,
 } from "@phosphor-icons/react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import PaymentProofUploader from "@/components/PaymentProofUploader";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const inr = new Intl.NumberFormat("en-IN");
@@ -176,6 +180,7 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
 
               <TabsContent value="profile" className="mt-4 space-y-4">
                 <RateCard guruji={guruji} />
+                <CouponCard guruji={guruji} />
                 <DocRow
                   icon={IdentificationCard}
                   title="Aadhaar Card"
@@ -209,7 +214,7 @@ const GurujiProfileSheet = ({ gurujiId, onClose, onStatusChange }) => {
               </TabsContent>
 
               <TabsContent value="consultations" className="mt-4">
-                <ConsultationsPanel gurujiId={gurujiId} onPaidDelta={applyPaidDelta} />
+                <ConsultationsPanel gurujiId={gurujiId} guruji={guruji} onPaidDelta={applyPaidDelta} onReload={load} />
               </TabsContent>
 
               <TabsContent value="wallet" className="mt-4">
@@ -412,45 +417,74 @@ const OrdersPanel = ({ gurujiId }) => {
   );
 };
 
-const ConsultationsPanel = ({ gurujiId, onPaidDelta }) => {
+const ConsultationsPanel = ({ gurujiId, guruji, onPaidDelta, onReload }) => {
   const [filter, setFilter] = useState({ preset: "all_time", start_date: null, end_date: null });
   const [typeFilter, setTypeFilter] = useState("all");
+  const [search, setSearch] = useState("");
   const [rows, setRows] = useState([]);
+  const [kind, setKind] = useState("consultation");
   const [loading, setLoading] = useState(true);
+  const [payDialog, setPayDialog] = useState(null);
+  const [txId, setTxId] = useState("");
+  const [proof, setProof] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const load = async () => {
     const params = { type: typeFilter, ...resolveRangeParams(filter) };
+    if (search) params.search = search;
     setLoading(true);
     try {
       const r = await axios.get(`${API}/gurujis/${gurujiId}/consultations`, { params });
       setRows(r.data.items);
+      setKind(r.data.kind || "consultation");
     } catch { toast.error("Failed to load history"); }
     finally { setLoading(false); }
   };
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gurujiId, filter, typeFilter]);
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line
+  }, [gurujiId, filter, typeFilter, search]);
 
-  const togglePaid = async (row, next) => {
-    setRows((prev) => prev.map((x) => x.id === row.id ? { ...x, paid: next } : x));
+  const openPay = (row) => { setPayDialog(row); setTxId(""); setProof(null); };
+  const confirmPay = async () => {
+    if (!txId.trim()) { toast.error("Transaction ID is required"); return; }
+    if (!proof?.url)  { toast.error("Payment proof is required"); return; }
+    setSaving(true);
     try {
-      await axios.post(`${API}/consultations/${row.id}/paid`, { paid: next });
-      toast.success(`Marked ${next ? "paid" : "unpaid"}`);
-      onPaidDelta?.(row.amount, next);
-    } catch {
-      setRows((prev) => prev.map((x) => x.id === row.id ? { ...x, paid: !next } : x));
-      toast.error("Update failed");
-    }
+      await axios.post(`${API}/consultations/${payDialog.id}/paid`, { paid: true, transaction_id: txId.trim(), proof_url: proof.url });
+      toast.success("Marked paid — synced to Guruji app");
+      onPaidDelta?.(payDialog.total_earned ?? payDialog.amount, true);
+      setPayDialog(null); setTxId(""); setProof(null);
+      load();
+      onReload?.();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Update failed"); }
+    finally { setSaving(false); }
+  };
+  const revert = async (row) => {
+    try {
+      await axios.post(`${API}/consultations/${row.id}/paid`, { paid: false });
+      toast.success("Reverted to unpaid");
+      onPaidDelta?.(row.total_earned ?? row.amount, false);
+      load();
+      onReload?.();
+    } catch { toast.error("Update failed"); }
   };
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="text-xs text-muted-foreground">{rows.length} entries</div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            data-testid="prof-search"
+            placeholder="Search…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="bg-secondary/60 border border-border rounded-md h-9 px-3 text-xs outline-none w-36"
+          />
           <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="h-9 w-32 border-border bg-secondary/60 text-xs" data-testid="prof-type-filter">
+            <SelectTrigger className="h-9 w-52 border-border bg-secondary/60 text-xs" data-testid="prof-type-filter">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -458,17 +492,38 @@ const ConsultationsPanel = ({ gurujiId, onPaidDelta }) => {
               <SelectItem value="chat">Chat</SelectItem>
               <SelectItem value="call">Call</SelectItem>
               <SelectItem value="video">Video</SelectItem>
+              <SelectItem value="referral" data-testid="prof-filter-referral">Earned Through Referral</SelectItem>
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
         </div>
       </div>
-      {loading ? <div className="text-sm text-muted-foreground">Loading…</div> : rows.length === 0 ? (
-        <div className="text-sm text-muted-foreground">No consultations for this filter.</div>
+
+      {loading ? <div className="text-sm text-muted-foreground">Loading…</div>
+       : rows.length === 0 ? <div className="text-sm text-muted-foreground">No entries for this filter.</div>
+       : kind === "referral" ? (
+        <div className="space-y-2" data-testid="prof-referral-list">
+          {rows.slice(0, 80).map((e) => (
+            <div key={e.id} className="rounded-md border border-border bg-secondary/30 p-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-1 gap-x-4 text-xs">
+                <div><span className="text-muted-foreground">Date:</span> {format(new Date(e.created_at), "d MMM yyyy")}</div>
+                <div><span className="text-muted-foreground">Order:</span> <span className="font-mono">{e.order_ref_id}</span></div>
+                <div><span className="text-muted-foreground">User:</span> {e.user_name}</div>
+                <div><span className="text-muted-foreground">Product:</span> {e.product_name} <span className="text-muted-foreground">({e.product_id})</span></div>
+                <div><span className="text-muted-foreground">Product Amount:</span> ₹ {inr.format(e.product_amount)}</div>
+                <div><span className="text-muted-foreground">Coupon:</span> <span className="font-mono">{e.coupon_code}</span></div>
+                <div className="text-emerald-400 col-span-2"><span className="text-muted-foreground">10% Commission Earned:</span> ₹ {inr.format(e.earning_amount)}</div>
+              </div>
+            </div>
+          ))}
+          <div className="text-[11px] text-muted-foreground text-right pt-1">Payments handled via <b>Referral Withdrawal Request</b> — no mark-paid here.</div>
+        </div>
       ) : (
         <div className="space-y-2" data-testid="prof-consultations-list">
           {rows.slice(0, 80).map((r) => {
             const Icon = TYPE_ICON[r.type];
+            const totalEarned = r.total_earned ?? r.amount;
+            const payable = r.payable ?? Math.round((r.amount || 0) * 0.65);
             return (
               <div key={r.id} className="rounded-md border border-border bg-secondary/30 p-3 flex items-center gap-3">
                 <img src={r.user_avatar} alt={r.user_name} className="h-8 w-8 rounded-full object-cover border border-border" />
@@ -483,25 +538,107 @@ const ConsultationsPanel = ({ gurujiId, onPaidDelta }) => {
                     {format(new Date(r.started_at), "d MMM yyyy, HH:mm")} • {r.duration_min} min • ₹ {r.per_minute_rate}/min
                   </div>
                 </div>
-                <div className="text-sm tabular-nums font-medium">₹ {inr.format(r.amount)}</div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={!!r.paid} onCheckedChange={(v) => togglePaid(r, v)} data-testid={`prof-paid-${r.id}`} />
-                  <span className={["text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border w-14 text-center",
-                    r.paid ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
-                           : "text-amber-400  border-amber-500/30  bg-amber-500/10"].join(" ")}>
-                    {r.paid ? "Paid" : "Unpaid"}
-                  </span>
+                <div className="text-right">
+                  <div className="text-[10px] text-muted-foreground uppercase tracking-widest">Total Earned</div>
+                  <div className="text-sm tabular-nums">₹ {inr.format(totalEarned)}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-muted-foreground uppercase tracking-widest">Payable 65%</div>
+                  <div className="text-sm tabular-nums font-medium text-emerald-400">₹ {inr.format(payable)}</div>
+                </div>
+                <div className="min-w-[110px] text-right">
+                  {r.paid ? (
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border text-emerald-400 border-emerald-500/30 bg-emerald-500/10">Paid</span>
+                      {r.payment_proof_url ? <a href={r.payment_proof_url} target="_blank" rel="noreferrer" className="text-[10px] px-1.5 py-0.5 rounded border border-border hover:border-primary hover:text-primary inline-flex items-center gap-0.5"><Eye size={9} /> Proof</a> : null}
+                      <button onClick={() => revert(r)} className="text-[10px] px-1.5 py-0.5 rounded border border-border hover:border-rose-500/40 hover:text-rose-400"><ArrowCounterClockwise size={9} /></button>
+                    </div>
+                  ) : (
+                    <Button size="sm" onClick={() => openPay(r)} data-testid={`prof-pay-${r.id}`} className="h-7 px-2 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-xs">
+                      <CheckCircle size={11} className="mr-1" weight="bold" /> Mark Paid
+                    </Button>
+                  )}
                 </div>
               </div>
             );
           })}
           {rows.length > 80 ? (
             <div className="text-[10px] text-muted-foreground text-center pt-1">
-              Showing 80 of {rows.length} — filter by date/type to see more.
+              Showing 80 of {rows.length} — filter to see more.
             </div>
           ) : null}
         </div>
       )}
+
+      {/* Mark Paid dialog */}
+      <Dialog open={!!payDialog} onOpenChange={(v) => !v && setPayDialog(null)}>
+        <DialogContent className="bg-card border-border max-w-md" data-testid="prof-pay-dialog">
+          <DialogTitle>Mark consultation as Paid</DialogTitle>
+          <DialogDescription>Transaction ID and Payment Proof are both required.</DialogDescription>
+          {payDialog && (
+            <div className="space-y-4 mt-2">
+              <div className="rounded-md border border-border bg-secondary/40 p-3 text-sm">
+                <div className="flex justify-between"><span>Total Earned</span><span className="tabular-nums">₹ {inr.format(payDialog.total_earned ?? payDialog.amount)}</span></div>
+                <div className="flex justify-between mt-1"><span>Payable (65%)</span><span className="tabular-nums font-medium text-emerald-400">₹ {inr.format(payDialog.payable ?? Math.round((payDialog.amount || 0) * 0.65))}</span></div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Transaction ID <span className="text-rose-400">*</span></Label>
+                <Input value={txId} onChange={(e) => setTxId(e.target.value)} data-testid="prof-pay-txid" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Payment Proof <span className="text-rose-400">*</span></Label>
+                <PaymentProofUploader value={proof} onChange={setProof} testId="prof-pay-proof" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" onClick={() => setPayDialog(null)} className="border-border">Cancel</Button>
+                <Button onClick={confirmPay} disabled={saving || !txId.trim() || !proof?.url} data-testid="prof-pay-confirm" className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50">
+                  <CheckCircle size={14} className="mr-1.5" weight="bold" /> {saving ? "Saving…" : "Confirm Paid"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+const CouponCard = ({ guruji }) => {
+  const c = guruji.coupon;
+  if (!c) return null;
+  const approvalStatus = c.approval_status || guruji.status;
+  return (
+    <div className="rounded-md border border-primary/40 bg-primary/5 p-4" data-testid="coupon-card">
+      <div className="flex items-start gap-3">
+        <div className="h-11 w-11 rounded-md border border-primary/40 bg-primary/10 flex items-center justify-center">
+          <Ticket size={22} className="text-primary" weight="duotone" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Auto-generated Referral Code</div>
+          <div className="mt-1 flex items-center gap-3 flex-wrap">
+            <div className="text-xl font-mono font-semibold tracking-wider text-primary" data-testid="coupon-code">{c.code}</div>
+            <span className={["text-[10px] uppercase tracking-widest px-2 py-1 rounded border",
+              c.active ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
+                       : "text-muted-foreground border-border bg-secondary"].join(" ")}
+              data-testid="coupon-status">
+              {c.active ? "Active" : "Inactive"}
+            </span>
+            <span className={["text-[10px] uppercase tracking-widest px-2 py-1 rounded border",
+              approvalStatus === "approved"    ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
+              : approvalStatus === "blacklisted" ? "text-rose-400 border-rose-500/40 bg-rose-500/10"
+              : "text-amber-400 border-amber-500/40 bg-amber-500/10"].join(" ")}>
+              {approvalStatus}
+            </span>
+          </div>
+          <div className="text-xs text-muted-foreground mt-2">
+            {c.active
+              ? "Users can apply this code at checkout — Guruji earns 10% referral commission."
+              : approvalStatus === "pending"
+                ? "Code becomes active only after Admin approves the Guruji."
+                : "Coupon is disabled while the Guruji is blacklisted/rejected."}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
@@ -514,17 +651,43 @@ const WalletPanel = ({ guruji }) => (
       </div>
       <div className="mt-3 grid grid-cols-3 gap-3">
         <div>
-          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Total Earnings</div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Total Earned</div>
           <div className="text-2xl font-semibold text-primary mt-1">₹ {compactInr(guruji.total_earnings)}</div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">100% of consultations</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Paid Out</div>
-          <div className="text-2xl font-semibold text-emerald-400 mt-1">₹ {compactInr(guruji.total_paid)}</div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Payable (65%)</div>
+          <div className="text-2xl font-semibold text-emerald-400 mt-1">₹ {compactInr(guruji.payable_total ?? Math.round((guruji.total_earnings || 0) * 0.65))}</div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">Guruji share</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Payable (Unpaid)</div>
-          <div className="text-2xl font-semibold text-amber-400 mt-1">₹ {compactInr(guruji.total_unpaid)}</div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Unpaid Payable</div>
+          <div className="text-2xl font-semibold text-amber-400 mt-1">₹ {compactInr(guruji.payable_unpaid ?? Math.round((guruji.total_unpaid || 0) * 0.65))}</div>
         </div>
+      </div>
+    </div>
+
+    <div className="rounded-lg border border-primary/30 bg-primary/5 p-5" data-testid="referral-wallet-card">
+      <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground flex items-center gap-1.5">
+        <Gift size={12} className="text-primary" /> Earned Through Referral
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Total (10% commission)</div>
+          <div className="text-2xl font-semibold text-primary mt-1">₹ {compactInr(guruji.referral_total ?? 0)}</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Available</div>
+          <div className="text-2xl font-semibold text-amber-400 mt-1">₹ {compactInr(guruji.referral_available ?? 0)}</div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">Min withdrawal ₹ 2,000</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Withdrawn</div>
+          <div className="text-2xl font-semibold text-emerald-400 mt-1">₹ {compactInr(guruji.referral_withdrawn ?? 0)}</div>
+        </div>
+      </div>
+      <div className="text-[11px] text-muted-foreground mt-3">
+        Referral earnings are paid through the <b>Payments &amp; Payouts → Referral Withdrawal Request</b> tab. No per-earning mark-paid here.
       </div>
     </div>
 
@@ -540,11 +703,6 @@ const WalletPanel = ({ guruji }) => (
         </div>
       </div>
     ) : null}
-
-    <div className="text-xs text-muted-foreground p-3 rounded-md border border-border bg-secondary/40">
-      Toggling paid/unpaid in the History tab or the Activity screen instantly updates these numbers and mirrors
-      into the Guruji app wallet.
-    </div>
   </div>
 );
 

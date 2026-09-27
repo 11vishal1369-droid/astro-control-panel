@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, Query, HTTPException
+from fastapi import FastAPI, APIRouter, Query, HTTPException, UploadFile, File
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -148,6 +148,37 @@ def _rand_aadhaar(rng: random.Random) -> str:
     return f"{rng.randint(1000,9999)} {rng.randint(1000,9999)} {rng.randint(1000,9999)}"
 
 
+def _gen_coupon_code(rng: random.Random) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "GURU-" + "".join(rng.choice(alphabet) for _ in range(6))
+
+
+async def _ensure_guruji_coupon(guruji: dict) -> dict:
+    existing = await db.guruji_coupons.find_one({"guruji_id": guruji["id"]}, {"_id": 0})
+    if existing:
+        return existing
+    rng = random.Random()
+    while True:
+        code = _gen_coupon_code(rng)
+        if not await db.guruji_coupons.find_one({"code": code}, {"_id": 0}):
+            break
+    active = guruji.get("status") == "approved"
+    doc = {
+        "id": str(uuid.uuid4()),
+        "code": code,
+        "guruji_id": guruji["id"],
+        "guruji_name": guruji.get("name", ""),
+        "active": active,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.guruji_coupons.insert_one(doc)
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+async def _set_guruji_coupon_active(guruji_id: str, active: bool):
+    await db.guruji_coupons.update_one({"guruji_id": guruji_id}, {"$set": {"active": active}})
+
+
 async def _seed_gurujis():
     """Idempotent dummy seed. Only inserts if collections empty."""
     if await db.gurujis.count_documents({}) > 0:
@@ -281,6 +312,9 @@ async def _seed_gurujis():
 @app.on_event("startup")
 async def on_startup():
     await _seed_gurujis()
+    # Auto-generate coupon for every guruji (idempotent). Approved => active.
+    async for g in db.gurujis.find({}, {"_id": 0, "id": 1, "name": 1, "status": 1}):
+        await _ensure_guruji_coupon(g)
 
 
 # ==================== HELPERS ====================
@@ -451,7 +485,7 @@ async def list_pending(
 
 @api_router.post("/gurujis/{guruji_id}/approve")
 async def approve_guruji(guruji_id: str):
-    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1})
+    existing = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "status": 1, "name": 1})
     if not existing:
         raise HTTPException(status_code=404, detail="Guruji not found")
     if existing.get("status") != "pending":
@@ -467,6 +501,9 @@ async def approve_guruji(guruji_id: str):
     )
     if res.modified_count == 0:
         raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
+    # Activate coupon (create if missing)
+    await _ensure_guruji_coupon({"id": guruji_id, "name": existing.get("name", ""), "status": "approved"})
+    await _set_guruji_coupon_active(guruji_id, True)
     return {"ok": True, "status": "approved"}
 
 
@@ -512,6 +549,7 @@ async def blacklist_guruji(guruji_id: str):
     )
     if res.modified_count == 0:
         raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
+    await _set_guruji_coupon_active(guruji_id, False)
     return {"ok": True, "status": "blacklisted"}
 
 
@@ -528,6 +566,7 @@ async def unblacklist_guruji(guruji_id: str):
     )
     if res.modified_count == 0:
         raise HTTPException(status_code=409, detail="Status changed concurrently; refresh and retry")
+    await _set_guruji_coupon_active(guruji_id, True)
     return {"ok": True, "status": "approved"}
 
 
@@ -548,7 +587,17 @@ async def list_blacklisted():
 async def list_gurujis(search: Optional[str] = Query(None)):
     q = {"status": "approved"}
     if search:
-        q["name"] = {"$regex": re.escape(search), "$options": "i"}
+        # match by name / phone / email / coupon code
+        coupon_matches = [c["guruji_id"] async for c in db.guruji_coupons.find(
+            {"code": {"$regex": re.escape(search), "$options": "i"}}, {"guruji_id": 1, "_id": 0}
+        )]
+        q["$or"] = [
+            {"name":  {"$regex": re.escape(search), "$options": "i"}},
+            {"phone": {"$regex": re.escape(search)}},
+            {"email": {"$regex": re.escape(search), "$options": "i"}},
+        ]
+        if coupon_matches:
+            q["$or"].append({"id": {"$in": coupon_matches}})
     rows = await db.gurujis.find(q, {"_id": 0}).sort("name", 1).to_list(1000)
     # attach aggregates
     for r in rows:
@@ -595,6 +644,25 @@ async def get_guruji(guruji_id: str):
     ]).to_list(1)
     g["avg_rating"]   = round(rev[0]["avg"], 1) if rev else 0
     g["review_count"] = rev[0]["count"] if rev else 0
+
+    # Compute per-consultation Payable (65%) totals
+    payable_total   = round(g["total_earnings"] * GURUJI_PAYABLE_PCT / 100)
+    payable_paid    = round(g["total_paid"]     * GURUJI_PAYABLE_PCT / 100)
+    payable_unpaid  = round(g["total_unpaid"]   * GURUJI_PAYABLE_PCT / 100)
+    g["payable_total"]  = payable_total
+    g["payable_paid"]   = payable_paid
+    g["payable_unpaid"] = payable_unpaid
+
+    # Attach coupon + referral wallet summary
+    coupon = await db.guruji_coupons.find_one({"guruji_id": guruji_id}, {"_id": 0})
+    g["coupon"] = coupon
+    refs = [e async for e in db.referral_earnings.find({"guruji_id": guruji_id}, {"_id": 0})]
+    total_ref = round(sum(e["earning_amount"] for e in refs), 2)
+    available_ref = round(sum(e["earning_amount"] for e in refs if not e.get("withdrawn_in")), 2)
+    withdrawn_ref = round(total_ref - available_ref, 2)
+    g["referral_total"]     = total_ref
+    g["referral_available"] = available_ref
+    g["referral_withdrawn"] = withdrawn_ref
     return g
 
 
@@ -625,15 +693,49 @@ async def guruji_consultations(
     guruji_id: str,
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
-    type: CONSULT_FILTER = "all",
+    type: str = Query("all"),
+    search: Optional[str] = Query(None),
 ):
+    """Guruji activity feed.
+    `type` can be one of: all | chat | call | video | referral.
+    When `type == 'referral'` we return referral EARNINGS instead of consultations.
+    """
     s, e = _validate_range(start_date, end_date)
+    if type == "referral":
+        q: dict = {"guruji_id": guruji_id}
+        if search:
+            q["$or"] = [
+                {"user_name":    {"$regex": re.escape(search), "$options": "i"}},
+                {"product_name": {"$regex": re.escape(search), "$options": "i"}},
+                {"product_id":   {"$regex": re.escape(search), "$options": "i"}},
+                {"coupon_code":  {"$regex": re.escape(search), "$options": "i"}},
+                {"order_ref_id": {"$regex": re.escape(search), "$options": "i"}},
+            ]
+        q.update(_date_query("created_at", s, e))
+        rows = await db.referral_earnings.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+        return {"kind": "referral", "items": rows, "total": len(rows),
+                "referral_total_earning": round(sum(r["earning_amount"] for r in rows), 2)}
     q = {"guruji_id": guruji_id}
-    if type != "all":
+    if type in ("chat", "call", "video"):
         q["type"] = type
+    if search:
+        q["$or"] = [
+            {"user_name":  {"$regex": re.escape(search), "$options": "i"}},
+            {"consult_id": {"$regex": re.escape(search), "$options": "i"}},
+        ]
     q.update(_date_query("started_at", s, e))
-    rows = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(1000)
-    return {"items": rows, "total": len(rows)}
+    rows = [_enrich_consult(r) for r in await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(1000)]
+    return {"kind": "consultation", "items": rows, "total": len(rows)}
+
+
+GURUJI_PAYABLE_PCT = 65  # fixed: guruji gets 65% of Total Earned (consultation)
+
+
+def _enrich_consult(r: dict) -> dict:
+    amt = r.get("amount", 0)
+    r["total_earned"] = amt
+    r["payable"] = round(amt * GURUJI_PAYABLE_PCT / 100)
+    return r
 
 
 @api_router.get("/consultations")
@@ -641,35 +743,78 @@ async def all_consultations(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     type: CONSULT_FILTER = "all",
+    search: Optional[str] = Query(None),
 ):
     s, e = _validate_range(start_date, end_date)
     q = {}
     if type != "all":
         q["type"] = type
+    if search:
+        q["$or"] = [
+            {"guruji_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"user_name":   {"$regex": re.escape(search), "$options": "i"}},
+            {"consult_id":  {"$regex": re.escape(search), "$options": "i"}},
+        ]
     q.update(_date_query("started_at", s, e))
-    # only from approved gurujis
     approved_ids = [g["id"] async for g in db.gurujis.find({"status": "approved"}, {"id": 1, "_id": 0})]
-    q["guruji_id"] = {"$in": approved_ids}
-    rows = await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)
+    if search:
+        # keep other and constraints
+        q = {"$and": [q, {"guruji_id": {"$in": approved_ids}}]}
+    else:
+        q["guruji_id"] = {"$in": approved_ids}
+    rows = [_enrich_consult(r) for r in await db.consultations.find(q, {"_id": 0}).sort("started_at", -1).to_list(2000)]
     totals = {
         "total": len(rows),
-        "amount": sum(r["amount"] for r in rows),
-        "paid": sum(r["amount"] for r in rows if r.get("paid")),
-        "unpaid": sum(r["amount"] for r in rows if not r.get("paid")),
+        "amount":       sum(r["total_earned"] for r in rows),
+        "total_earned": sum(r["total_earned"] for r in rows),
+        "payable":      sum(r["payable"] for r in rows),
+        "paid":         sum(r["payable"] for r in rows if r.get("paid")),
+        "unpaid":       sum(r["payable"] for r in rows if not r.get("paid")),
     }
     return {"items": rows, "totals": totals}
 
 
 class PaidToggle(BaseModel):
     paid: bool
+    transaction_id: Optional[str] = None
+    proof_url: Optional[str] = None
 
 
 @api_router.post("/consultations/{consult_id}/paid")
 async def set_paid(consult_id: str, body: PaidToggle):
-    res = await db.consultations.update_one({"id": consult_id}, {"$set": {"paid": body.paid}})
-    if res.matched_count == 0:
+    """Mark a consultation Paid / Unpaid.
+    When paid=True, transaction_id AND proof_url are BOTH required.
+    """
+    if body.paid:
+        if not (body.transaction_id and body.transaction_id.strip()):
+            raise HTTPException(status_code=422, detail="Transaction ID is required to mark paid")
+        if not (body.proof_url and body.proof_url.strip()):
+            raise HTTPException(status_code=422, detail="Payment proof is required to mark paid")
+
+    row = await db.consultations.find_one({"id": consult_id}, {"_id": 0})
+    if not row:
         raise HTTPException(status_code=404, detail="Consultation not found")
-    return {"ok": True, "paid": body.paid}
+    _enrich_consult(row)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if body.paid:
+        update = {
+            "paid": True,
+            "payment_paid_at": now_iso,
+            "payment_transaction_id": body.transaction_id.strip(),
+            "payment_proof_url": body.proof_url.strip(),
+            "payment_amount": row["payable"],
+            "payment_total_earned": row["total_earned"],
+        }
+    else:
+        update = {
+            "paid": False,
+            "payment_paid_at": None,
+            "payment_transaction_id": None,
+            "payment_proof_url": None,
+        }
+    await db.consultations.update_one({"id": consult_id}, {"$set": update})
+    return {"ok": True, **update}
 
 
 # ============================================================================
@@ -934,6 +1079,7 @@ async def on_startup_extras():
     await _seed_extras()
     await _seed_support()
     await _seed_shop()
+    await _seed_referral()
 
 
 # ==================== USERS ====================
@@ -2052,6 +2198,308 @@ async def delete_coupon(coupon_id: str):
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Coupon not found")
     return {"ok": True}
+
+
+# ============================================================================
+# REFERRAL / COUPON ORDERS / WITHDRAWALS / FILE UPLOADS
+# ============================================================================
+REFERRAL_COMMISSION_PCT = 10  # fixed 10% — enforced server-side
+
+
+async def _seed_referral():
+    """Idempotent dummy referral data (orders, earnings, withdrawal requests)."""
+    if await db.referral_orders.count_documents({}) > 0:
+        return
+    coupons = [c async for c in db.guruji_coupons.find({"active": True}, {"_id": 0})]
+    users = await db.users.find({}, {"_id": 0}).to_list(200)
+    products = await db.shop_products.find({}, {"_id": 0}).to_list(50)
+    if not coupons or not users or not products:
+        return
+    rng = random.Random(4711)
+    now = datetime.now(timezone.utc)
+    STATUSES = ["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+    ref_seq = 70000
+    for _ in range(50):
+        u = rng.choice(users); c = rng.choice(coupons); p = rng.choice(products)
+        qty = rng.randint(1, 2)
+        total = int(p["price"] * qty)
+        commission = round(total * REFERRAL_COMMISSION_PCT / 100, 2)
+        ref_seq += 1
+        ordered_at = now - timedelta(days=rng.randint(1, 90), hours=rng.randint(0, 23))
+        order_id = str(uuid.uuid4())
+        earning_id = str(uuid.uuid4())
+        await db.referral_orders.insert_one({
+            "id": order_id,
+            "order_id": f"REF-{ref_seq}",
+            "user_id": u["id"], "user_name": u["name"], "user_phone": u["phone"],
+            "coupon_code": c["code"],
+            "guruji_id": c["guruji_id"], "guruji_name": c["guruji_name"],
+            "product_id": p.get("product_id"), "product_name": p["name"],
+            "product_image": (p.get("images") or [""])[0],
+            "product_price": p["price"],
+            "product_size": rng.choice(p.get("sizes") or ["Standard"]),
+            "quantity": qty,
+            "total_amount": total,
+            "delivery_status": rng.choices(STATUSES, weights=[2, 2, 6, 1])[0],
+            "ordered_at": ordered_at.isoformat(),
+            "earning_id": earning_id,
+        })
+        await db.referral_earnings.insert_one({
+            "id": earning_id,
+            "order_id": order_id, "order_ref_id": f"REF-{ref_seq}",
+            "guruji_id": c["guruji_id"], "guruji_name": c["guruji_name"],
+            "coupon_code": c["code"],
+            "user_id": u["id"], "user_name": u["name"],
+            "product_id": p.get("product_id"), "product_name": p["name"],
+            "product_amount": total,
+            "commission_pct": REFERRAL_COMMISSION_PCT,
+            "earning_amount": commission,
+            "created_at": ordered_at.isoformat(),
+            "withdrawn_in": None,
+        })
+
+    # Create ~6 withdrawal requests: mix of paid + unpaid
+    from collections import defaultdict
+    all_earnings = [e async for e in db.referral_earnings.find({}, {"_id": 0})]
+    by_guru = defaultdict(list)
+    for e in all_earnings:
+        by_guru[e["guruji_id"]].append(e)
+    wd_seq = 80000
+    for guruji_id, es in by_guru.items():
+        if len(es) < 2:
+            continue
+        pick_k = min(rng.randint(2, min(5, len(es))), len(es))
+        earnings_pick = rng.sample(es, k=pick_k)
+        total_wd = round(sum(e["earning_amount"] for e in earnings_pick), 2)
+        if total_wd < 2000:
+            continue
+        wd_seq += 1
+        wd_id = str(uuid.uuid4())
+        is_paid = rng.random() < 0.35
+        req_date = (now - timedelta(days=rng.randint(3, 30))).isoformat()
+        paid_at = (now - timedelta(days=rng.randint(0, 2))).isoformat() if is_paid else None
+        await db.referral_withdrawals.insert_one({
+            "id": wd_id,
+            "request_id": f"WD-{wd_seq}",
+            "guruji_id": guruji_id,
+            "guruji_name": es[0]["guruji_name"],
+            "coupon_code": es[0]["coupon_code"],
+            "amount": total_wd,
+            "earning_ids": [e["id"] for e in earnings_pick],
+            "status": "Paid" if is_paid else "Unpaid",
+            "request_date": req_date,
+            "paid_at": paid_at,
+            "transaction_id": (f"TXN{rng.randint(10**11, 10**12-1)}" if is_paid else None),
+            "proof_url": (f"https://picsum.photos/seed/proof-{wd_seq}/800/600" if is_paid else None),
+        })
+        if is_paid:
+            await db.referral_earnings.update_many(
+                {"id": {"$in": [e["id"] for e in earnings_pick]}},
+                {"$set": {"withdrawn_in": wd_id}},
+            )
+
+
+# ---------------------------------------------------------------- COUPONS
+@api_router.get("/gurujis/{guruji_id}/coupon")
+async def get_guruji_coupon(guruji_id: str):
+    g = await db.gurujis.find_one({"id": guruji_id}, {"_id": 0, "name": 1, "status": 1})
+    if not g:
+        raise HTTPException(status_code=404, detail="Guruji not found")
+    coupon = await _ensure_guruji_coupon({"id": guruji_id, "name": g.get("name", ""), "status": g.get("status", "pending")})
+    coupon["approval_status"] = g.get("status", "pending")
+    return coupon
+
+
+# ---------------------------------------------------------------- REFERRAL ORDERS
+REF_DELIVERY = ["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+
+
+@api_router.get("/shop/referral-orders")
+async def list_referral_orders(
+    search: Optional[str] = Query(None),
+    delivery_status: Optional[str] = Query("all"),
+    guruji_id: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=5, le=1000),
+):
+    s, e = _validate_range(start_date, end_date)
+    q: dict = {}
+    if delivery_status and delivery_status != "all":
+        q["delivery_status"] = delivery_status
+    if guruji_id:
+        q["guruji_id"] = guruji_id
+    if search:
+        q["$or"] = [
+            {"user_name":    {"$regex": re.escape(search), "$options": "i"}},
+            {"coupon_code":  {"$regex": re.escape(search), "$options": "i"}},
+            {"guruji_name":  {"$regex": re.escape(search), "$options": "i"}},
+            {"product_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"order_id":     {"$regex": re.escape(search), "$options": "i"}},
+        ]
+    q.update(_date_query("ordered_at", s, e))
+    total = await db.referral_orders.count_documents(q)
+    rows = await db.referral_orders.find(q, {"_id": 0}).sort("ordered_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+class DeliveryStatusBody(BaseModel):
+    delivery_status: Literal["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+
+
+@api_router.patch("/shop/referral-orders/{order_id}/delivery-status")
+async def update_referral_order_status(order_id: str, body: DeliveryStatusBody):
+    res = await db.referral_orders.update_one({"id": order_id}, {"$set": {"delivery_status": body.delivery_status}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"ok": True, "delivery_status": body.delivery_status}
+
+
+# ---------------------------------------------------------------- REFERRAL EARNINGS
+@api_router.get("/gurujis/{guruji_id}/referral-earnings")
+async def guruji_referral_earnings(
+    guruji_id: str,
+    search: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
+    s, e = _validate_range(start_date, end_date)
+    q: dict = {"guruji_id": guruji_id}
+    if search:
+        q["$or"] = [
+            {"user_name":    {"$regex": re.escape(search), "$options": "i"}},
+            {"product_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"product_id":   {"$regex": re.escape(search), "$options": "i"}},
+            {"coupon_code":  {"$regex": re.escape(search), "$options": "i"}},
+            {"order_ref_id": {"$regex": re.escape(search), "$options": "i"}},
+        ]
+    q.update(_date_query("created_at", s, e))
+    rows = await db.referral_earnings.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return {
+        "items": rows,
+        "total": len(rows),
+        "total_earning":  round(sum(r["earning_amount"] for r in rows), 2),
+        "available":      round(sum(r["earning_amount"] for r in rows if not r.get("withdrawn_in")), 2),
+        "withdrawn":      round(sum(r["earning_amount"] for r in rows if r.get("withdrawn_in")), 2),
+    }
+
+
+# ---------------------------------------------------------------- REFERRAL WITHDRAWALS
+@api_router.get("/referral-withdrawals")
+async def list_referral_withdrawals(
+    search: Optional[str] = Query(None),
+    status: Optional[str] = Query("all"),
+    guruji_id: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=5, le=1000),
+):
+    s, e = _validate_range(start_date, end_date)
+    q: dict = {}
+    if status and status != "all":
+        q["status"] = status
+    if guruji_id:
+        q["guruji_id"] = guruji_id
+    if search:
+        q["$or"] = [
+            {"guruji_name":  {"$regex": re.escape(search), "$options": "i"}},
+            {"request_id":   {"$regex": re.escape(search), "$options": "i"}},
+            {"coupon_code":  {"$regex": re.escape(search), "$options": "i"}},
+        ]
+    q.update(_date_query("request_date", s, e))
+    total = await db.referral_withdrawals.count_documents(q)
+    rows = await db.referral_withdrawals.find(q, {"_id": 0}).sort("request_date", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    totals = {
+        "total":  total,
+        "paid":   sum(r["amount"] for r in rows if r["status"] == "Paid"),
+        "unpaid": sum(r["amount"] for r in rows if r["status"] != "Paid"),
+    }
+    return {"items": rows, "total": total, "page": page, "page_size": page_size, "totals": totals}
+
+
+class WithdrawalPaidBody(BaseModel):
+    transaction_id: str
+    proof_url: str
+
+
+@api_router.post("/referral-withdrawals/{wd_id}/mark-paid")
+async def mark_withdrawal_paid(wd_id: str, body: WithdrawalPaidBody):
+    if not body.transaction_id.strip():
+        raise HTTPException(status_code=422, detail="Transaction ID is required")
+    if not body.proof_url.strip():
+        raise HTTPException(status_code=422, detail="Payment proof is required")
+    wd = await db.referral_withdrawals.find_one({"id": wd_id}, {"_id": 0})
+    if not wd:
+        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+    if wd["status"] == "Paid":
+        raise HTTPException(status_code=409, detail="Already marked paid")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.referral_withdrawals.update_one({"id": wd_id}, {"$set": {
+        "status": "Paid",
+        "transaction_id": body.transaction_id.strip(),
+        "proof_url": body.proof_url.strip(),
+        "paid_at": now_iso,
+    }})
+    # Mark included earnings as withdrawn (clears them from Guruji's available balance)
+    await db.referral_earnings.update_many(
+        {"id": {"$in": wd.get("earning_ids", [])}},
+        {"$set": {"withdrawn_in": wd_id}},
+    )
+    return {"ok": True, "status": "Paid", "paid_at": now_iso}
+
+
+@api_router.get("/referral-withdrawals/{wd_id}/earnings")
+async def withdrawal_earnings_detail(wd_id: str):
+    wd = await db.referral_withdrawals.find_one({"id": wd_id}, {"_id": 0})
+    if not wd:
+        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+    rows = await db.referral_earnings.find({"id": {"$in": wd.get("earning_ids", [])}}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return {"withdrawal": wd, "items": rows, "total": len(rows), "sum": round(sum(r["earning_amount"] for r in rows), 2)}
+
+
+# ---------------------------------------------------------------- FILE UPLOADS
+ALLOWED_UPLOAD_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf"}
+
+
+@api_router.post("/uploads")
+async def upload_file(file: UploadFile = File(...)):
+    """Upload a payment-proof image or PDF to Firebase Storage and return its public URL."""
+    filename = file.filename or "file"
+    ext = os.path.splitext(filename)[1].lower() or ".bin"
+    if ext not in ALLOWED_UPLOAD_EXT:
+        raise HTTPException(status_code=422, detail=f"Unsupported file type {ext}. Allowed: {sorted(ALLOWED_UPLOAD_EXT)}")
+    content = await file.read()
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="File too large (max 10 MB)")
+    try:
+        from firebase_service import get_storage_bucket
+        bucket = get_storage_bucket()
+        blob_name = f"admin-uploads/{uuid.uuid4().hex}{ext}"
+        blob = bucket.blob(blob_name)
+        blob.upload_from_string(content, content_type=file.content_type or "application/octet-stream")
+        blob.make_public()
+        return {"url": blob.public_url, "path": blob_name, "filename": filename}
+    except Exception as ex:
+        logging.getLogger(__name__).exception("Firebase Storage upload failed, falling back to local disk")
+        # Fallback: save to /app/backend/uploads and serve via /api/uploads/<name>
+        os.makedirs("/app/backend/uploads", exist_ok=True)
+        blob_name = f"{uuid.uuid4().hex}{ext}"
+        with open(f"/app/backend/uploads/{blob_name}", "wb") as f:
+            f.write(content)
+        base = os.environ.get("PUBLIC_BACKEND_URL", "")
+        return {"url": f"{base}/api/uploads/{blob_name}", "path": blob_name, "filename": filename, "warning": str(ex)[:200]}
+
+
+@api_router.get("/uploads/{filename}")
+async def get_upload(filename: str):
+    """Local-disk fallback path — served when Firebase Storage upload wasn't available."""
+    from fastapi.responses import FileResponse
+    path = f"/app/backend/uploads/{filename}"
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(path)
 
 
 # ==================== FIREBASE ROUTER ====================
