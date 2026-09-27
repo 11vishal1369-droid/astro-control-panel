@@ -14,12 +14,9 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const PAGE_SIZE = 25;
 const inr = new Intl.NumberFormat("en-IN");
 
-const DELIVERY = ["Order Placed", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Returned"];
+const DELIVERY = ["Ordered", "Out for Delivery", "Delivered", "Cancelled", "Returned"];
 const DELIVERY_COLOR = {
-  "Order Placed":     "text-slate-300 border-slate-500/40 bg-slate-500/10",
-  "Confirmed":        "text-sky-300   border-sky-500/40   bg-sky-500/10",
-  "Processing":       "text-primary   border-primary/40   bg-primary/10",
-  "Shipped":          "text-blue-300  border-blue-500/40  bg-blue-500/10",
+  "Ordered":          "text-slate-300 border-slate-500/40 bg-slate-500/10",
   "Out for Delivery": "text-amber-300 border-amber-500/40 bg-amber-500/10",
   "Delivered":        "text-emerald-300 border-emerald-500/40 bg-emerald-500/10",
   "Cancelled":        "text-rose-300  border-rose-500/40  bg-rose-500/10",
@@ -41,39 +38,48 @@ const OrdersTab = () => {
   useEffect(() => {
     const params = {
       ...resolveRangeParams(filter),
-      status: deliveryStatus !== "all" ? deliveryStatus : undefined,
+      delivery_status: deliveryStatus !== "all" ? deliveryStatus : undefined,
+      customer_kind: customerKind !== "all" ? customerKind : undefined,
+      payment_status: paymentStatus !== "all" ? paymentStatus : undefined,
       page, page_size: PAGE_SIZE,
     };
     if (search) params.search = search;
     const t = setTimeout(() => {
-      axios.get(`${API}/fb/orders`, { params })
+      axios.get(`${API}/shop/orders`, { params })
         .then((r) => {
-          let items = r.data.items || [];
-          // client-side extras — customer kind / payment status filters
-          if (customerKind !== "all") items = items.filter(o => (o.customer_kind || o.customerKind) === customerKind);
-          if (paymentStatus !== "all") items = items.filter(o => (o.payment_status || o.paymentStatus) === paymentStatus);
-          setRows(items);
-          setTotal(r.data.total || items.length);
+          setRows(r.data.items || []);
+          setTotal(r.data.total || 0);
         })
         .catch(() => toast.error("Failed to load orders"));
     }, 200);
     return () => clearTimeout(t);
   }, [filter, customerKind, paymentStatus, deliveryStatus, page, search]);
 
+  const changeStatus = async (row, next) => {
+    const snap = rows;
+    setRows((r) => r.map((x) => x.id === row.id ? { ...x, delivery_status: next } : x));
+    try {
+      await axios.patch(`${API}/shop/orders/${row.id}/delivery-status`, { delivery_status: next });
+      toast.success(`Order ${row.order_id} → ${next} — reflected in the ${row.customer_kind === "guruji" ? "Guruji" : "User"} app`);
+    } catch {
+      setRows(snap);
+      toast.error("Status update failed");
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const buildExportRows = async () => {
     const params = {
       ...resolveRangeParams(filter),
-      status: deliveryStatus !== "all" ? deliveryStatus : undefined,
+      delivery_status: deliveryStatus !== "all" ? deliveryStatus : undefined,
+      customer_kind: customerKind !== "all" ? customerKind : undefined,
+      payment_status: paymentStatus !== "all" ? paymentStatus : undefined,
       page: 1, page_size: 1000,
     };
     if (search) params.search = search;
-    const r = await axios.get(`${API}/fb/orders`, { params });
-    let items = r.data.items || [];
-    if (customerKind !== "all") items = items.filter(o => (o.customer_kind || o.customerKind) === customerKind);
-    if (paymentStatus !== "all") items = items.filter(o => (o.payment_status || o.paymentStatus) === paymentStatus);
-    return items.map((o) => ({
+    const r = await axios.get(`${API}/shop/orders`, { params });
+    return (r.data.items || []).map((o) => ({
       "Order ID": o.order_id || o.orderId || o.id,
       "Customer": o.customer_name || o.customerName || "",
       "Customer Type": (o.customer_kind || o.customerKind) === "guruji" ? "Guruji" : "User",
@@ -172,7 +178,17 @@ const OrdersTab = () => {
                       <span className={"text-[10px] uppercase tracking-widest px-2 py-1 rounded border " + (o.payment_status === "Paid" ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10" : "text-amber-400 border-amber-500/40 bg-amber-500/10")}>{o.payment_status}</span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={"text-[10px] uppercase tracking-widest px-2 py-1 rounded border whitespace-nowrap " + (DELIVERY_COLOR[o.delivery_status] || "")}>{o.delivery_status}</span>
+                      <Select value={o.delivery_status} onValueChange={(v) => changeStatus(o, v)}>
+                        <SelectTrigger
+                          className={"h-8 w-44 text-xs " + (DELIVERY_COLOR[o.delivery_status] || "border-border bg-secondary/60")}
+                          data-testid={`order-delivery-${o.id}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {DELIVERY.map((s) => <SelectItem key={s} value={s} data-testid={`order-delivery-opt-${s.replace(/\s+/g, "-").toLowerCase()}`}>{s}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{format(new Date(o.ordered_at), "d MMM, HH:mm")}</td>
                     <td className="px-4 py-3 text-right">

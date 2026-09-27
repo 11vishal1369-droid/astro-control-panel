@@ -261,6 +261,7 @@ COLLECTION_NAMES = {
     "wallet_transactions": "wallet transactions",
     "support": "Support",
     "notifications": "Notifications",
+    "puja_inquiries": "puja_inquiries",
 }
 
 
@@ -370,6 +371,41 @@ async def fb_list_support(
 @fb_router.get("/fb/notifications", dependencies=[Depends(require_admin)])
 async def fb_list_notifications(params: dict = Depends(_std_params)):
     return list_with_filters(COLLECTION_NAMES["notifications"], **params)
+
+
+# Puja inquiries submitted from the User App's "Book Your Puja" flow.
+# No dummy fallback — empty until real users submit inquiries.
+PUJA_SEARCH_FIELDS = ("user_name", "userName", "name", "phone", "phoneNumber", "user_phone",
+                      "puja_name", "pujaName", "puja", "puja_type", "pujaType", "type", "inquiry_id", "inquiryId")
+
+
+@fb_router.get("/fb/puja-inquiries", dependencies=[Depends(require_admin)])
+async def fb_list_puja_inquiries(
+    search: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=1000),
+):
+    db = get_firestore()
+    s_date = _parse_date(start_date)
+    e_date = _parse_date(end_date)
+    docs: List[Dict[str, Any]] = []
+    for snap in db.collection(COLLECTION_NAMES["puja_inquiries"]).stream():
+        if is_placeholder(snap):
+            continue
+        row = doc_to_dict(snap)
+        if search:
+            n = search.lower().strip()
+            if not any(n in str(row.get(f, "")).lower() for f in PUJA_SEARCH_FIELDS if row.get(f) is not None):
+                continue
+        if not _matches_date_range(row, s_date, e_date):
+            continue
+        docs.append(row)
+    docs.sort(key=lambda r: str(_first_present(r, DATE_FIELDS) or ""), reverse=True)
+    total = len(docs)
+    start_i = (page - 1) * page_size
+    return {"items": docs[start_i:start_i + page_size], "total": total, "page": page, "page_size": page_size}
 
 
 # ============================================================================

@@ -1699,7 +1699,8 @@ COUPON_SEED = [
     ("MALA50",     "fixed",   50, 300, None, 5000),
 ]
 
-DELIVERY_STATUSES = ["Order Placed", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
+# The five central delivery statuses used across Admin Panel, User App and Guruji App.
+DELIVERY_STATUSES = ["Ordered", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
 
 
 async def _seed_shop():
@@ -1756,17 +1757,16 @@ async def _seed_shop():
             qty = rng.randint(1, 3)
             ordered = now - timedelta(days=rng.randint(0, 90), hours=rng.randint(0, 23))
             payment_status = rng.choices(["Paid", "Cash on Delivery"], weights=[7, 3])[0]
-            delivery = rng.choices(DELIVERY_STATUSES, weights=[1, 2, 2, 2, 2, 8, 1, 1])[0]
-            # tracking history: build up till current status
-            idx = DELIVERY_STATUSES.index(delivery) if delivery in DELIVERY_STATUSES else 5
-            if delivery in ("Cancelled", "Returned"):
-                idx = min(idx, 5)
+            delivery = rng.choices(DELIVERY_STATUSES, weights=[3, 2, 9, 1, 1])[0]
+            # tracking history: linear progression Ordered -> Out for Delivery -> Delivered
+            progress = ["Ordered", "Out for Delivery", "Delivered"]
+            idx = progress.index(delivery) if delivery in progress else 0
             history = []
             cursor = ordered
-            for step in DELIVERY_STATUSES[:idx + 1]:
+            for step in progress[:idx + 1]:
                 history.append({"status": step, "at": cursor.isoformat()})
                 cursor = cursor + timedelta(hours=rng.randint(6, 30))
-            if delivery in ("Cancelled", "Returned") and delivery not in [h["status"] for h in history]:
+            if delivery in ("Cancelled", "Returned"):
                 history.append({"status": delivery, "at": cursor.isoformat()})
             order_seq += 1
             await db.shop_orders.insert_one({
@@ -2207,8 +2207,8 @@ REFERRAL_COMMISSION_PCT = 10  # fixed 10% — enforced server-side
 
 
 async def _seed_referral():
-    """Idempotent dummy referral data (orders, earnings, withdrawal requests)."""
-    if await db.referral_orders.count_documents({}) > 0:
+    """Idempotent dummy referral data (coupon orders in shop_orders, earnings, withdrawal requests)."""
+    if await db.referral_earnings.count_documents({}) > 0:
         return
     coupons = [c async for c in db.guruji_coupons.find({"active": True}, {"_id": 0})]
     users = await db.users.find({}, {"_id": 0}).to_list(200)
@@ -2217,7 +2217,7 @@ async def _seed_referral():
         return
     rng = random.Random(4711)
     now = datetime.now(timezone.utc)
-    STATUSES = ["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+    STATUSES = ["Ordered", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
     ref_seq = 70000
     for _ in range(50):
         u = rng.choice(users); c = rng.choice(coupons); p = rng.choice(products)
@@ -2228,20 +2228,30 @@ async def _seed_referral():
         ordered_at = now - timedelta(days=rng.randint(1, 90), hours=rng.randint(0, 23))
         order_id = str(uuid.uuid4())
         earning_id = str(uuid.uuid4())
-        await db.referral_orders.insert_one({
+        delivery = rng.choices(STATUSES, weights=[3, 2, 9, 1, 1])[0]
+        # Coupon orders are written into the SAME central shop_orders collection.
+        await db.shop_orders.insert_one({
             "id": order_id,
             "order_id": f"REF-{ref_seq}",
+            "customer_kind": "user",
+            "customer_id": u["id"], "customer_name": u["name"], "customer_phone": u["phone"],
             "user_id": u["id"], "user_name": u["name"], "user_phone": u["phone"],
             "coupon_code": c["code"],
             "guruji_id": c["guruji_id"], "guruji_name": c["guruji_name"],
             "product_id": p.get("product_id"), "product_name": p["name"],
             "product_image": (p.get("images") or [""])[0],
             "product_price": p["price"],
+            "size": rng.choice(p.get("sizes") or ["Standard"]),
             "product_size": rng.choice(p.get("sizes") or ["Standard"]),
             "quantity": qty,
+            "unit_price": p["price"],
             "total_amount": total,
-            "delivery_status": rng.choices(STATUSES, weights=[2, 2, 6, 1])[0],
+            "payment_status": rng.choices(["Paid", "Cash on Delivery"], weights=[7, 3])[0],
+            "delivery_status": delivery,
+            "delivery_address": rng.choice(CITIES),
             "ordered_at": ordered_at.isoformat(),
+            "tracking_history": [{"status": "Ordered", "at": ordered_at.isoformat()}] + (
+                [{"status": delivery, "at": (ordered_at + timedelta(hours=rng.randint(6, 48))).isoformat()}] if delivery != "Ordered" else []),
             "earning_id": earning_id,
         })
         await db.referral_earnings.insert_one({
@@ -2311,7 +2321,10 @@ async def get_guruji_coupon(guruji_id: str):
 
 
 # ---------------------------------------------------------------- REFERRAL ORDERS
-REF_DELIVERY = ["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+# NOTE: referral ("coupon code") orders are NOT a separate order system.
+# They live in the SAME central `shop_orders` collection, just with a
+# `coupon_code` + guruji fields set. This endpoint is a filtered view.
+REF_DELIVERY = ["Ordered", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
 
 
 @api_router.get("/shop/referral-orders")
@@ -2325,35 +2338,55 @@ async def list_referral_orders(
     page_size: int = Query(50, ge=5, le=1000),
 ):
     s, e = _validate_range(start_date, end_date)
-    q: dict = {}
+    q: dict = {"coupon_code": {"$exists": True, "$ne": None}}
     if delivery_status and delivery_status != "all":
         q["delivery_status"] = delivery_status
     if guruji_id:
         q["guruji_id"] = guruji_id
     if search:
         q["$or"] = [
-            {"user_name":    {"$regex": re.escape(search), "$options": "i"}},
-            {"coupon_code":  {"$regex": re.escape(search), "$options": "i"}},
-            {"guruji_name":  {"$regex": re.escape(search), "$options": "i"}},
-            {"product_name": {"$regex": re.escape(search), "$options": "i"}},
-            {"order_id":     {"$regex": re.escape(search), "$options": "i"}},
+            {"customer_name": {"$regex": re.escape(search), "$options": "i"}},
+            {"user_name":     {"$regex": re.escape(search), "$options": "i"}},
+            {"coupon_code":   {"$regex": re.escape(search), "$options": "i"}},
+            {"guruji_name":   {"$regex": re.escape(search), "$options": "i"}},
+            {"product_name":  {"$regex": re.escape(search), "$options": "i"}},
+            {"order_id":      {"$regex": re.escape(search), "$options": "i"}},
         ]
     q.update(_date_query("ordered_at", s, e))
-    total = await db.referral_orders.count_documents(q)
-    rows = await db.referral_orders.find(q, {"_id": 0}).sort("ordered_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    total = await db.shop_orders.count_documents(q)
+    rows = await db.shop_orders.find(q, {"_id": 0}).sort("ordered_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    # normalise customer fields for the coupon-orders view
+    for r in rows:
+        r.setdefault("user_name", r.get("customer_name", ""))
+        r.setdefault("user_phone", r.get("customer_phone", ""))
+        r.setdefault("product_price", r.get("unit_price", 0))
+        r.setdefault("product_size", r.get("size", ""))
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
 class DeliveryStatusBody(BaseModel):
-    delivery_status: Literal["Ordered", "Out for Delivery", "Delivered", "Cancelled"]
+    delivery_status: Literal["Ordered", "Out for Delivery", "Delivered", "Cancelled", "Returned"]
+
+
+@api_router.patch("/shop/orders/{order_id}/delivery-status")
+async def update_order_delivery_status(order_id: str, body: DeliveryStatusBody):
+    """Central delivery-status update — one record, reflected in Admin Panel,
+    User App and Guruji App. Appends to tracking history."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    res = await db.shop_orders.update_one(
+        {"id": order_id},
+        {"$set": {"delivery_status": body.delivery_status},
+         "$push": {"tracking_history": {"status": body.delivery_status, "at": now_iso}}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"ok": True, "delivery_status": body.delivery_status}
 
 
 @api_router.patch("/shop/referral-orders/{order_id}/delivery-status")
 async def update_referral_order_status(order_id: str, body: DeliveryStatusBody):
-    res = await db.referral_orders.update_one({"id": order_id}, {"$set": {"delivery_status": body.delivery_status}})
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Order not found")
-    return {"ok": True, "delivery_status": body.delivery_status}
+    """Same central record as /shop/orders — kept as an alias for the coupon-orders tab."""
+    return await update_order_delivery_status(order_id, body)
 
 
 # ---------------------------------------------------------------- REFERRAL EARNINGS

@@ -357,6 +357,7 @@ _DUMMY: Dict[str, List[Dict[str, Any]]] = {
     "wallet transactions": _build_wallet(_users),
     "Support": _build_support(_users, _gurujis),
     "Notifications": _build_notifications(),
+    # puja_inquiries intentionally omitted — NO dummy data; populated by the User App.
 }
 
 
