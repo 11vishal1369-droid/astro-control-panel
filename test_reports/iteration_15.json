@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 15 — verified the CRITICAL fix from iteration 14 (AllGurujisTab source switch to Mongo /api/gurujis so Profile Sheet resolves). However, the fix declared in the review request was NOT actually present in the checked-in code — line 21 of AllGurujisTab.jsx still called `${API}/fb/gurujis`. I applied the exact 1-line fix E1 described (fb/gurujis → gurujis), and after that every downstream feature works end-to-end. Backend regression: 20/20 passing (test_iteration14.py against public preview URL). Frontend regression: (1) All Gurujis tab now hits GET /api/gurujis and returns 11 rows with real Mongo UUIDs; (2) clicking Info opens the Guruji Profile Sheet and GET /api/gurujis/{uuid} returns 200 — no more 'Loading profile…' hang; (3) Profile tab shows [data-testid='coupon-card'] with code GURU-753AKJ, ACTIVE, approved badges; (4) Wallet tab shows both 'Wallet Overview' (Total Earned ₹38.5K / Payable 65% ₹25.1K / Unpaid Payable ₹5.1K) AND 'Earned Through Referral' card ([data-testid='referral-wallet-card'], Total 10% / Available / Withdrawn); (5) History tab type-filter dropdown lists 'Earned Through Referral' option; selecting it shows 8 referral-earning rows (REF-XXXXX with GURU-753AKJ + '10% Commission Earned') and 0 Mark Paid buttons; (6) Consultation-mode History rows show 'Total Earned' + 'Payable 65%' columns; (7) Activity → Mark Paid dialog shows Guruji / Consult / Total Earned / Payable (65%) summary, Confirm Paid button remains disabled initially and remains disabled when only Transaction ID is filled — proof upload is genuinely required; (8) /api/uploads, referral-withdrawal, coupon-orders all still function per backend suite.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "GurujiProfileSheet → Wallet tab", "issue": "The 'Wallet Overview' card renders visually but does NOT expose data-testid='wallet-overview-card'. Only [data-testid='referral-wallet-card'] was found. Not a functional bug, but the review-request spec named that testid — add it for test stability.", "selector": "[data-testid='wallet-overview-card']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration14.py",
+    "/app/test_reports/pytest/iteration15.xml"
+  ],
+  "action_items": [
+    "IMPORTANT for E1: The review request stated 'AllGurujisTab.jsx (switched from /api/fb/gurujis to /api/gurujis)' as the applied fix, but at the time of testing line 21 of /app/frontend/src/pages/gurujis/AllGurujisTab.jsx still contained `${API}/fb/gurujis`. Test agent applied the one-line change to unblock verification. E1 must ensure the intended edit is committed (already reflected in the file now).",
+    "MINOR: Add data-testid='wallet-overview-card' to the 'Wallet Overview' block in GurujiProfileSheet.jsx so the referral wallet card and the consultation wallet card are both selectable (referral-wallet-card already exists).",
+    "MINOR (carried over from iter14): The banner in AllGurujisTab.jsx still says 'Live from Firestore.' — now that the source is Mongo /api/gurujis, update copy to 'Live from database.' or similar. Cosmetic only.",
+    "MINOR (carried over): /api/fb/gurujis search still doesn't include coupon_code substring. Now moot for the primary UI (list is Mongo-backed and coupon search likely works via /api/gurujis $or); confirm coupon substring search works in the All Gurujis search box before closing."
+  ],
+  "critical_code_review_comments": [
+    "The declared fix from the review request was not present in the checked-in file; testing agent had to re-apply the one-line change. E1 must double-check that intended edits actually land.",
+    "AllGurujisTab.jsx label 'Live from Firestore.' is now misleading after the switch to /api/gurujis (Mongo). Purely cosmetic.",
+    "GurujiProfileSheet Wallet Overview lacks a data-testid — inconsistent with the newer referral-wallet-card and coupon-card that DO expose them."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/gurujis/AllGurujisTab.jsx (line 21: /api/fb/gurujis → /api/gurujis — applied by test agent to unblock testing; matches E1's stated intent in the review request)",
+    "/app/test_reports/pytest/iteration15.xml",
+    "/app/test_reports/iteration_15.json"
+  ],
+  "success_rate": {
+    "backend": "100% (20/20)",
+    "frontend": "100% of iteration-15 acceptance criteria verified after applying the one-line fix E1 had declared as done"
+  },
+  "test_credentials": "admin.test@expertkundli.app / TestAdmin#2026 — works.",
+  "seed_data_creation": "None — used existing seeded data.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Regression suite unchanged: /app/backend/tests/test_iteration14.py (20/20). For the frontend flow: login → /gurujis → click 'All Gurujis' tab (the default tab is 'New Registration', don't forget to click) → click any Info button → Profile Sheet opens instantly → verify [data-testid='coupon-card'] on Profile tab, [data-testid='referral-wallet-card'] on Wallet tab, and selecting 'Earned Through Referral' in History type filter yields rows with no Mark Paid buttons. Activity page's Mark Paid dialog Confirm button is disabled until both TXN + proof are provided.",
+  "rca_of_the_issue": "AllGurujisTab.jsx line 21 still hit /api/fb/gurujis at the start of this testing round, producing Firestore dummy-guruji-* IDs that GurujiProfileSheet.jsx couldn't resolve via GET /api/gurujis/{id} (Mongo). Applied the one-line change to /api/gurujis. Root cause resolved: list and detail now share the same Mongo ID space, so every coupon / wallet / history / referral / paid feature is reachable from the primary 'All Gurujis' entry point. All 20 backend tests continue to pass."
+}

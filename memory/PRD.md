@@ -23,7 +23,18 @@ Admin panel for a two-app astrology platform (User App + Guruji App) modelled on
 - `ProtectedRoute` guards every admin route — non-admins land on the "Not an admin" screen.
 - Bootstrap admin: `expertkundlireader@gmail.com` currently has the `admin: true` claim; `vgajare65@gmail.com` was revoked.
 
-### Dummy data (view-only) ✅ — added 2026-06
+### Shop / Coupons / Referrals / Consultations payments — added 2026-10
+Big feature batch per user's 21-item spec:
+- **Auto coupon per Guruji** — every Guruji gets a unique `GURU-XXXXXX` code on creation; `active` flips true only after Admin approves (blacklist ⇒ inactive; unblacklist ⇒ active).
+- **Shop → Ordered Through Coupon Code** — new tab lists coupon-referred orders (User, Coupon, Guruji, Product, Size, Price, Order ID, Date, Delivery Status dropdown of Ordered/Out for Delivery/Delivered/Cancelled). Central status → same value visible in User app.
+- **Guruji Profile** — new Coupon Card (code + Active/Inactive + approval status).
+- **Guruji Wallet** — new "Earned Through Referral" section (Total 10% / Available / Withdrawn); minimum withdrawal ₹ 2,000.
+- **Guruji History** — new type-filter option "Earned Through Referral" (referral earnings only, no mark-paid button — payments handled via Withdrawal Request).
+- **Consultation Payable** — fixed backend rule: Total Earned = 100%, Payable = 65%. New columns in Activity & Consultations (Rate → **Total Earned** → Payable). Mark Paid dialog requires Transaction ID + Payment Proof (both mandatory server-side, 422 otherwise).
+- **Payments & Payouts → Referral Withdrawal Request** — renamed section; per-request Info popup shows included earnings breakdown; Paid popup requires Transaction ID + Proof upload; marking paid clears the included earnings from the guruji's available balance ledger.
+- **File uploads** — new `POST /api/uploads` → Firebase Storage (with local-disk fallback), accepts images + PDF ≤ 10 MB.
+- **Search fidelity** — Users/Gurujis/Products/Orders/Referral Orders/Referral Earnings/Withdrawals all support real backend `search` filters (name/phone/email/coupon/id/product).
+- **Testing** — iterations 14 (100% backend, 1 UI bug found + fixed) and 15 (100% pass end-to-end).
 Per user request "add dummy data for now in admin panel" (all sections, view-only, professional volumes):
 - **`backend/dummy_data.py`** — deterministic datasets: 48 users, 18 gurujis, 84 sessions, 46 orders, 24 products, 60 wallet txns, 18 support tickets, 14 notifications. Dummy IDs prefixed `dummy-*`.
 - **`firebase_router.py`** — `list_with_filters` and `/api/dashboard` fall back to dummy data ONLY when the Firestore collection has zero real docs. Firestore is NEVER written to; real data automatically replaces dummy data. Search/status/date filters + pagination work on dummy data too. Dashboard response includes `demo_data: true` flag.

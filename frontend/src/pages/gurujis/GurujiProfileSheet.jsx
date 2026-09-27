@@ -645,7 +645,7 @@ const CouponCard = ({ guruji }) => {
 
 const WalletPanel = ({ guruji }) => (
   <div className="space-y-3" data-testid="wallet-panel">
-    <div className="rounded-lg border border-primary/40 bg-primary/5 p-5 tracing-beam">
+    <div className="rounded-lg border border-primary/40 bg-primary/5 p-5 tracing-beam" data-testid="wallet-overview-card">
       <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground flex items-center gap-1.5">
         <Wallet size={12} className="text-primary" /> Wallet Overview
       </div>

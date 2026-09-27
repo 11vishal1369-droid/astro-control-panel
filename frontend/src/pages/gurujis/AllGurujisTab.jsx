@@ -18,7 +18,7 @@ const AllGurujisTab = ({ onOpenProfile }) => {
       setLoading(true);
       const params = { page: 1, page_size: 200 };
       if (search) params.search = search;
-      axios.get(`${API}/fb/gurujis`, { params })
+      axios.get(`${API}/gurujis`, { params })
         .then((r) => setRows(r.data.items || []))
         .catch(() => toast.error("Failed to load"))
         .finally(() => setLoading(false));
@@ -31,7 +31,7 @@ const AllGurujisTab = ({ onOpenProfile }) => {
       <div className="flex flex-col md:flex-row md:items-center gap-3 md:justify-between">
         <div className="text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs mr-2">{rows.length} gurujis</span>
-          Live from Firestore.
+          Approved gurujis — click Info for full profile, coupon, wallet and history.
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-secondary/60 w-full md:w-80">
