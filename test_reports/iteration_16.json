@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 16 verified: (1) 'Consultation Reports' sidebar link replaced by 'Puja Inquiries' (data-testid=sidebar-link-puja-inquiries; sidebar-link-consultations no longer present). (2) /puja-inquiries page loads (data-testid=puja-inquiries-page), GET /api/fb/puja-inquiries returns empty (items=[], total=0) and UI shows friendly empty state (data-testid=puja-empty); search box + date filter + Prev/Next present. (3) Auth gate on /api/fb/puja-inquiries verified — 401 without token, 401 with bad token, 200 with admin token. (4) Central shop_orders now holds 130 rows (80 ORD- + 50 REF- coupon orders) — UI shows '130 orders • Page 1 of 6' with both ORD-... and REF-... rows mixed in the same Orders tab. (5) Every row has [data-testid=order-delivery-<id>] Select trigger with EXACTLY the 5 options (Ordered / Out for Delivery / Delivered / Cancelled / Returned). (6) 'All Delivery' filter shows exactly 6 items (All + the 5 statuses); filter is functional per backend counts. (7) 'Ordered Through Coupon Code' tab lists coupon orders (all rows have coupon_code); the [data-testid=ref-orders-status] filter has exactly the same 5 options + 'All Delivery Status'; per-row [data-testid=ref-delivery-<id>] dropdown has the 5 options. (8) Central alias PATCH verified via backend: PATCH /api/shop/referral-orders/{id}/delivery-status writes to the SAME shop_orders record retrievable via GET /api/shop/orders/{id}; PATCH /api/shop/orders/{id}/delivery-status appends to tracking_history. (9) Both PATCH endpoints reject invalid statuses with 422; unknown order id returns 404. (10) Regression: iteration_13 (24) + iteration_14 (17) = 41 previous backend tests all still pass; consultation mark-paid without txn/proof still rejected; /api/fb/users still seeded with dummy- ids. Frontend regression: sidebar navigates cleanly across Dashboard/Users/Gurujis/Schedule/Shop/Puja Inquiries/Payments/Content/Support/Settings without console errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration16.py",
+    "/app/test_reports/pytest/iteration16.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: OrdersTab initial fetch on Shop route sometimes appears to render '0 orders' briefly (< 1.5s) before the debounced axios call completes — not a functional bug (page filters trigger with 200ms debounce and Products is the default tab), but if E1 wants zero flicker they could show a skeleton while loading in OrdersTab (currently only ReferralOrdersTab handles the empty state; OrdersTab renders 'No orders found.' at total=0 which can be momentarily misleading).",
+    "The referral-orders GET endpoint does customer field normalisation in Python after query (setdefault for user_name/user_phone/product_price/product_size). Consider seeding these fields directly to avoid per-request mutation overhead.",
+    "PATCH /api/shop/referral-orders/{id}/delivery-status is a thin alias — good, DRY."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration16.py (new — 17 tests, all passing)",
+    "/app/test_reports/pytest/iteration16.xml",
+    "/app/test_reports/iteration_16.json"
+  ],
+  "success_rate": {
+    "backend": "100% (17/17 new + 41/41 regression = 58/58)",
+    "frontend": "100% of iteration-16 acceptance criteria verified"
+  },
+  "test_credentials": "admin.test@expertkundli.app / TestAdmin#2026 — works.",
+  "seed_data_creation": "None — used the reseeded shop_orders (130 total).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Regression suites to re-run: /app/backend/tests/test_iteration16.py + test_iteration14.py + test_dummy_data_iteration13.py. To UI test Puja Inquiries: sidebar → 'Puja Inquiries' → verify [data-testid=puja-empty] (Firestore collection puja_inquiries is empty by design — no dummy data). To UI test central orders: Shop → Orders tab (NOT the default 'Products' tab — you must click 'Orders') → wait ~2s for the 200ms debounced axios call → expect 130 orders with mixed ORD-/REF- rows and per-row Select with 5 options. To UI test cross-tab sync: change a ref order status via [data-testid=ref-delivery-<id>], then in Orders tab search by REF-XXXXX — the same delivery status should appear on [data-testid=order-delivery-<id>] (this is proved by test_alias_patch_mirrors_central on the backend).",
+  "rca_of_the_issue": "No new bugs. Data model: coupon orders now live in the SAME `shop_orders` Mongo collection with `coupon_code` set; /api/shop/referral-orders is a filtered view (coupon_code exists) and its PATCH alias delegates to update_order_delivery_status — so changes propagate to a single central record automatically. Firestore `puja_inquiries` collection is intentionally empty; the User App is expected to write inquiries there. All 5 delivery statuses are enforced via a Pydantic Literal, so invalid values yield 422."
+}
