@@ -1,0 +1,24 @@
+{
+  "summary": "Iteration 17 (Update Pricing + Muhurt payments) fully verified. Backend: 10/10 new pytest cases pass and 61/62 of prior regression suite pass (1 pre-existing bootstrap-admin failure unrelated to this iteration). Frontend: full end-to-end flow works — sidebar link ordering, three ₹51 pricing cards, isolated PATCH updates, persistence across reload, client-side validation, dialog behaviour, renamed Payments tab, new Muhurt Checking filter, regression sweep across 9 sidebar sections with zero console/page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration17_pricing.py",
+    "/app/test_reports/pytest/iteration17.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is now ~2681 lines — approaching maintainability threshold. Consider splitting pricing/payments/schedules into routers/ modules in a follow-up.",
+    "POST /api/pricing/charge is unauthenticated (by design for User App). Consider adding rate-limiting or requiring a signed user token before production to prevent abuse-inflating kundli_payments collection.",
+    "PATCH /api/pricing/{service_id} is unauthenticated at the FastAPI layer; the note says the admin panel gates it via Firebase, but a direct call from anywhere can change prices. Add server-side admin-token verification before production.",
+    "PriceUpdate model accepts float; consider Decimal/int with strict validation to avoid floating-point drift on money.",
+    "SERVICE_IDS is used for validation in PATCH but Literal used elsewhere — keep them in sync via a single source (already close, but could import from SERVICE_PRICING_SEED consistently)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (10/10 new; 61/62 regression, 1 pre-existing failure)", "frontend": "100%"},
+  "test_credentials": "admin.test@expertkundli.app / TestAdmin#2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Backend charge test created 1 extra Muhurt Checking record (₹51) and 1 extra Kundli record (₹61 — intentionally left to prove old-transactions-keep-amount). Muhurt filter shows 27 rows, All Types 119 (spec baseline 26/58/33/117 + 1 muhurt + 1 kundli @61 test = 27/59/33/119).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "All Update Pricing endpoints (GET /api/pricing, PATCH /api/pricing/{service_id}, POST /api/pricing/charge) confirmed working. Kundli price restored to 51. One historical kundli_payments row exists with amount=61 (intentional). Muhurt Checking is now a fully supported kundli_type filter value. sidebar-link-pricing sits between sidebar-link-payments and sidebar-link-content. Test file: /app/backend/tests/test_iteration17_pricing.py — reuse as regression."
+}

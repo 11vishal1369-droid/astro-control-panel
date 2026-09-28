@@ -43,6 +43,18 @@ Per user request "add dummy data for now in admin panel" (all sections, view-onl
 - Test admin `admin.test@expertkundli.app` created for automated testing (see test_credentials.md).
 - **Testing**: iteration_13 — 100% pass (backend 21/21 pytest, frontend 9/9 routes). Reusable suite: `/app/backend/tests/test_dummy_data_iteration13.py`.
 
+### Puja Inquiries + Central Delivery Status — added 2026-10
+- "Consultation Reports" replaced by **"Puja Inquiries"** (slug `puja-inquiries`, FlowerLotus icon). Page reads Firestore `puja_inquiries` via `GET /api/fb/puja-inquiries` (admin-auth, tolerant field mapping). NO dummy data — empty until User App submits.
+- **One central order record**: coupon orders live in Mongo `shop_orders` with `coupon_code`; `/api/shop/referral-orders` is a filtered view. Five central delivery statuses (Ordered default / Out for Delivery / Delivered / Cancelled / Returned) shared by both tabs; `PATCH /api/shop/orders/{id}/delivery-status` appends `tracking_history`.
+- Testing: iteration_16 — 100% (58/58 backend incl. regressions, full frontend pass).
+
+### Update Pricing + Muhurt payments — added 2026-10
+- New sidebar section **"Update Pricing"** (`/pricing`, below Payments & Payouts) with three cards: Kundli / Kundli Matching / Muhurt Checking — each independently editable (default ₹51), stored in Mongo `service_pricing`.
+- `GET /api/pricing` (public read for User App), `PATCH /api/pricing/{service}` (admin, validates price, 404 unknown service), `POST /api/pricing/charge` (backend-authoritative amount — client can't send stale price; old transactions keep original amounts).
+- Payments tab renamed "Kundli Payments" → **"Kundli / Muhurt Payments"**; type filter gains "Muhurt Checking" (26 seeded muhurt payments; backend `kundli_type` accepts kundli/matching/muhurt).
+- Testing: iteration_17 — 100% (10/10 new + 61/62 regression, 1 pre-existing unrelated failure).
+
+
 ### Demo/mock data removed ✅ (superseded by dummy-data request above)
 - All four legacy MongoDB seed functions renamed to `*_disabled` (no-ops).
 - New `on_startup_wipe_mock_data` clears the legacy MongoDB collections on every boot (idempotent).
