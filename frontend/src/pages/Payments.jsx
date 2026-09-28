@@ -13,7 +13,7 @@ const Payments = () => (
 
     <Tabs defaultValue="kundli" className="w-full">
       <TabsList className="bg-secondary/60 border border-border h-auto flex-wrap gap-1 p-1 rounded-lg justify-start w-full sm:w-auto sm:h-10 sm:flex-nowrap">
-        <TabsTrigger value="kundli"       data-testid="tab-pay-kundli"   className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8">Kundli Payments</TabsTrigger>
+        <TabsTrigger value="kundli"       data-testid="tab-pay-kundli"   className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8">Kundli / Muhurt Payments</TabsTrigger>
         <TabsTrigger value="consultation" data-testid="tab-pay-consult"  className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8">Consultation Payments</TabsTrigger>
         <TabsTrigger value="withdrawals"  data-testid="tab-pay-payouts"  className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-sm px-3 sm:px-4 h-8">Referral Withdrawal Request</TabsTrigger>
       </TabsList>

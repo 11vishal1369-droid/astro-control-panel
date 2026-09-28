@@ -46,18 +46,19 @@ const KundliPaymentsTab = () => {
         </div>
         <div className="flex items-center gap-2">
           <Select value={kType} onValueChange={setKType}>
-            <SelectTrigger className="h-10 w-44 border-border bg-secondary/60" data-testid="pk-type"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-10 w-48 border-border bg-secondary/60" data-testid="pk-type"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value="kundli">Kundli</SelectItem>
-              <SelectItem value="matching">Kundli Matching</SelectItem>
+              <SelectItem value="all" data-testid="pk-type-all">All Types</SelectItem>
+              <SelectItem value="kundli" data-testid="pk-type-kundli">Kundli</SelectItem>
+              <SelectItem value="matching" data-testid="pk-type-matching">Kundli Matching</SelectItem>
+              <SelectItem value="muhurt" data-testid="pk-type-muhurt">Muhurt Checking</SelectItem>
             </SelectContent>
           </Select>
           <DateRangeFilter value={filter} onChange={setFilter} />
           <ExportButtons
             getRows={() => (data.items || []).map((p) => ({
               "Payment ID": p.payment_id, "User": p.user_name, "Phone": p.user_phone,
-              "Type": p.kundli_type === "matching" ? "Matching" : "Kundli",
+              "Type": p.kundli_type === "matching" ? "Kundli Matching" : p.kundli_type === "muhurt" ? "Muhurt Checking" : "Kundli",
               "Amount (INR)": p.amount, "Status": p.payment_status,
               "Date": format(new Date(p.created_at), "yyyy-MM-dd HH:mm"),
               "Transaction ID": p.transaction_id,
@@ -92,7 +93,7 @@ const KundliPaymentsTab = () => {
                     <td className="px-4 py-3 tabular-nums">{p.user_phone}</td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest px-2 py-1 rounded border border-primary/40 bg-primary/10 text-primary">
-                        <MoonStars size={11} weight="duotone" /> {p.kundli_type === "matching" ? "Matching" : "Kundli"}
+                        <MoonStars size={11} weight="duotone" /> {p.kundli_type === "matching" ? "Kundli Matching" : p.kundli_type === "muhurt" ? "Muhurt Checking" : "Kundli"}
                       </span>
                     </td>
                     <td className="px-4 py-3">{format(new Date(p.created_at), "d MMM yyyy")}</td>

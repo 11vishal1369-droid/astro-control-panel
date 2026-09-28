@@ -12,6 +12,7 @@ import Support from "@/pages/Support";
 import Settings from "@/pages/Settings";
 import Shop from "@/pages/Shop";
 import PujaInquiries from "@/pages/PujaInquiries";
+import UpdatePricing from "@/pages/UpdatePricing";
 import Login from "@/pages/Login";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { Toaster } from "@/components/ui/sonner";
@@ -19,7 +20,7 @@ import { LanguageProvider } from "@/lib/i18n";
 import { AuthProvider } from "@/lib/auth";
 import { SECTIONS } from "@/lib/sections";
 
-const BUILT = ["dashboard","gurujis","users","schedule","payments","content","support","settings","shop","puja-inquiries"];
+const BUILT = ["dashboard","gurujis","users","schedule","payments","content","support","settings","shop","puja-inquiries","pricing"];
 
 function App() {
   return (
@@ -38,6 +39,7 @@ function App() {
                 <Route path="/shop" element={<Shop />} />
                 <Route path="/puja-inquiries" element={<PujaInquiries />} />
                 <Route path="/payments" element={<Payments />} />
+                <Route path="/pricing" element={<UpdatePricing />} />
                 <Route path="/content" element={<Content />} />
                 <Route path="/support" element={<Support />} />
                 <Route path="/settings" element={<Settings />} />

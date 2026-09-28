@@ -1080,6 +1080,8 @@ async def on_startup_extras():
     await _seed_support()
     await _seed_shop()
     await _seed_referral()
+    await _seed_pricing()
+    await _seed_muhurt_payments()
 
 
 # ==================== USERS ====================
@@ -1224,6 +1226,115 @@ async def list_schedules(search: Optional[str] = Query(None),
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
+# ==================== SERVICE PRICING (Kundli / Matching / Muhurt) ====================
+# Central price config. The User App MUST read prices from here — never hard-code.
+# Old transactions keep their original amount; only NEW charges use the new price.
+SERVICE_PRICING_SEED = [
+    {"id": "kundli",           "name": "Kundli",           "price": 51},
+    {"id": "kundli_matching",  "name": "Kundli Matching",  "price": 51},
+    {"id": "muhurt_checking",  "name": "Muhurt Checking",  "price": 51},
+]
+SERVICE_IDS = {s["id"] for s in SERVICE_PRICING_SEED}
+
+
+async def _seed_pricing():
+    """Idempotent: ensure the three service price records exist (default ₹51)."""
+    now = datetime.now(timezone.utc).isoformat()
+    for s in SERVICE_PRICING_SEED:
+        if not await db.service_pricing.find_one({"id": s["id"]}, {"_id": 0}):
+            await db.service_pricing.insert_one({**s, "updated_at": now, "updated_by": "system"})
+
+
+async def _seed_muhurt_payments():
+    """Idempotent dummy Muhurt Checking payments so the filter has data."""
+    if await db.kundli_payments.count_documents({"kundli_type": "muhurt"}) > 0:
+        return
+    users = await db.users.find({}, {"_id": 0}).to_list(200)
+    if not users:
+        return
+    rng = random.Random(9191)
+    now = datetime.now(timezone.utc)
+    pricing = await db.service_pricing.find_one({"id": "muhurt_checking"}, {"_id": 0}) or {"price": 51}
+    for _ in range(25):
+        u = rng.choice(users)
+        created = now - timedelta(days=rng.randint(0, 60), hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
+        await db.kundli_payments.insert_one({
+            "id": str(uuid.uuid4()),
+            "payment_id": f"MP-{rng.randint(100000, 999999)}",
+            "user_id": u["id"],
+            "user_name": u["name"],
+            "user_phone": u["phone"],
+            "kundli_type": "muhurt",
+            "amount": pricing["price"],
+            "payment_status": rng.choices(["success", "failed", "refunded"], weights=[92, 5, 3])[0],
+            "transaction_id": f"TXN{rng.randint(10**11, 10**12 - 1)}",
+            "created_at": created.isoformat(),
+        })
+
+
+@api_router.get("/pricing")
+async def get_pricing():
+    """Public read — the User App fetches current prices from here."""
+    rows = await db.service_pricing.find({}, {"_id": 0}).to_list(10)
+    rows.sort(key=lambda r: ["kundli", "kundli_matching", "muhurt_checking"].index(r["id"]))
+    return {"items": rows, "prices": {r["id"]: r["price"] for r in rows}}
+
+
+class PriceUpdate(BaseModel):
+    price: float
+
+
+@api_router.patch("/pricing/{service_id}")
+async def update_price(service_id: str, body: PriceUpdate):
+    if service_id not in SERVICE_IDS:
+        raise HTTPException(status_code=404, detail="Unknown service")
+    if body.price is None or body.price <= 0 or body.price > 1_000_000:
+        raise HTTPException(status_code=422, detail="Price must be between ₹1 and ₹10,00,000")
+    res = await db.service_pricing.update_one(
+        {"id": service_id},
+        {"$set": {"price": body.price, "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": "admin"}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Service not configured")
+    row = await db.service_pricing.find_one({"id": service_id}, {"_id": 0})
+    return {"ok": True, "service": row}
+
+
+class ServiceChargeBody(BaseModel):
+    service: Literal["kundli", "kundli_matching", "muhurt_checking"]
+    user_id: str
+
+
+@api_router.post("/pricing/charge")
+async def charge_service(body: ServiceChargeBody):
+    """Creates a payment record for a service purchase.
+    The amount ALWAYS comes from the central pricing config — any client-sent
+    amount is ignored, so an outdated User App can never charge a stale price."""
+    pricing = await db.service_pricing.find_one({"id": body.service}, {"_id": 0})
+    if not pricing:
+        raise HTTPException(status_code=404, detail="Service not configured")
+    user = await db.users.find_one({"id": body.user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    now = datetime.now(timezone.utc)
+    type_map = {"kundli": "kundli", "kundli_matching": "matching", "muhurt_checking": "muhurt"}
+    doc = {
+        "id": str(uuid.uuid4()),
+        "payment_id": f"KP-{random.randint(100000, 999999)}",
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "user_phone": user["phone"],
+        "kundli_type": type_map[body.service],
+        "amount": pricing["price"],
+        "payment_status": "success",
+        "transaction_id": f"TXN{random.randint(10**11, 10**12 - 1)}",
+        "created_at": now.isoformat(),
+    }
+    await db.kundli_payments.insert_one(doc)
+    doc.pop("_id", None)
+    return {"ok": True, "payment": doc, "charged_price": pricing["price"]}
+
+
 # ==================== PAYMENTS ====================
 @api_router.get("/payments/kundlis")
 async def kundli_payments(search: Optional[str] = Query(None),
@@ -1231,12 +1342,13 @@ async def kundli_payments(search: Optional[str] = Query(None),
                            start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None)):
     s, e = _validate_range(start_date, end_date)
     q = {}
-    if kundli_type in ("kundli", "matching"):
+    if kundli_type in ("kundli", "matching", "muhurt"):
         q["kundli_type"] = kundli_type
     if search:
         q["$or"] = [{"user_name": {"$regex": re.escape(search), "$options": "i"}},
                     {"user_phone": {"$regex": re.escape(search)}},
-                    {"payment_id": {"$regex": re.escape(search), "$options": "i"}}]
+                    {"payment_id": {"$regex": re.escape(search), "$options": "i"}},
+                    {"transaction_id": {"$regex": re.escape(search), "$options": "i"}}]
     q.update(_date_query("created_at", s, e))
     rows = await db.kundli_payments.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
     totals = {"total": len(rows), "amount": sum(r["amount"] for r in rows if r["payment_status"] == "success")}
